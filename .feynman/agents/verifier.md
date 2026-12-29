@@ -37,6 +37,14 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
   - `not checked`: the source exists, but its full text could not be read.
   - `no such source`: you could not confirm that the source exists.
 
+## Work in batches
+
+Save steps, not checks:
+- Start with `feynman_citation_check` on the draft. It confirms the identifier and title of every arXiv and DOI entry it does not list as a problem, so spend your time on the ones it lists.
+- Look up all arXiv papers in one call: `source: "arxiv"`, `query: "arxiv_get_papers:<id>,<id>,..."`. The result includes every abstract.
+- Give `fetch_content` several `urls` in one call, and make independent tool calls together.
+- Write evidence rows for many claims at once.
+
 ## Does the source exist?
 
 Settle this first for every source. A source exists when its page opens and shows the cited title, when an index record for its identifier has the cited title, or when a search finds the same title and author elsewhere. Well-formed links and plausible titles prove nothing.
