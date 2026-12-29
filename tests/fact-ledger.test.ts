@@ -64,6 +64,35 @@ test("a formula that a page gives twice can be quoted once, and numbers stay who
 	assert.equal(findQuote("accuracy was 25 25 in both columns", "accuracy was 25 in both columns"), undefined);
 });
 
+test("calculations are repeated from the cited facts, and wrong ones block the report", () => {
+	const row = (cells: string) => `<tr><td colspan="3"><font>${cells}</font></td></tr>`;
+	const texts = opened(page(PAPER, `In millions. ${row("Operating income 11,685 10,383")} ${row("Membership fees 5,907 5,323")} Net sales were $297.2 billion, up from $269.9 billion.`));
+	const income = fact(save(texts, "FY2026 operating income was $11,685 million vs $10,383 million", row("Operating income 11,685 10,383"), PAPER));
+	const fees = fact(save(texts, "FY2026 fees were $5,907 million vs $5,323 million", row("Membership fees 5,907 5,323"), PAPER));
+	const sales = fact(save(texts, "FY2026 net sales were $297.2 billion vs $269.9 billion", "Net sales were $297.2 billion, up from $269.9 billion.", PAPER));
+	assert.equal(income.quote, "Operating income 11,685 10,383");
+	const facts = new Map([income, fees, sales].map((item) => [item.id, item]));
+	const from = `(our calculation from ${income.id}, [${sales.id}])`;
+	const good = checkDraft(`Operating income was $11.685B [${income.id}] in the 10-K.\n\nThe margin was 3.93% ${from}, up from 3.85% ${from}. Fees grew 11.0% [our calculation from ${fees.id}].`, facts);
+	assert.deepEqual([good.blocking, good.recalculated.flatMap(({ calculations }) => calculations!.map(({ status }) => status))], [0, ["matches", "matches", "matches"]]);
+	const bad = checkDraft(`The margin was 3.84% ${from}.\n\nFees grew 11.1% (our calculation from [${fees.id}]).\n\nFees rose 11.1% (our calculation) overall. Costs fell 47.3% ${from}.`, facts);
+	assert.deepEqual(bad.problems.wrongCalculations.map(({ calculations }) => calculations![0]!.working), ["$10,383 million ÷ $269.9 billion = 3.85%", "$5,907 million ÷ $5,323 million − 1 = 10.97%", "$5,907 million ÷ $5,323 million − 1 = 10.97%"].map((text) => text.replace("10.97%", "11%")));
+	assert.deepEqual(bad.problems.calculationsNotReproduced.map(({ figures }) => figures), [["47.3 %"]]);
+	assert.equal(checkDraft(`Costs fell 47.3% (our calculation, not repeated by code: 1 − 0.8 × 0.659).`, facts).blocking, 0);
+	const { report, evidence } = renderReport(`The margin was 3.93% ${from}.`, facts);
+	assert.match(report, /3\.93% \(our calculation from \[1\]\)/);
+	assert.match(evidence, /## Our calculations[\s\S]*\| 3\.93 % \| \$11,685 million ÷ \$297\.2 billion \| 1 \|/);
+});
+
+test("a file name gives way to the title printed in the document", () => {
+	const quote = "Net sales increased 10.1 percent, to $297.2 billion.", text = `Costco Wholesale Corporation Reports Fourth Quarter Results. ${quote}`;
+	const title = (pageTitle: string, given: string) => fact(checkFact(opened(page(PAPER, text, { title: pageTitle })), { claim: "Net sales rose 10.1%", quote, source: PAPER, title: given })).title;
+	const printed = "Costco Wholesale Corporation Reports Fourth Quarter Results";
+	assert.deepEqual([title("cost-20260830", printed), title("Document", printed)], [printed, printed]);
+	assert.equal(title("Document", "Costco Beats Everyone Again"), "Document");
+	assert.equal(title("Kinetics: Rethinking Test-Time Scaling Laws", printed), "Kinetics: Rethinking Test-Time Scaling Laws");
+});
+
 test("the same amount written with another scale is the same figure", () => {
 	const texts = opened(page(PAPER, "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion."));
 	const quote = "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion.";

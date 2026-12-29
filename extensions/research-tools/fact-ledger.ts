@@ -6,16 +6,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
+import { amount, type Calculation, recalculate } from "./calculations.js";
 import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts } from "./source-text.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
 	kind?: string; read_as: string; context: string; text_sha256: string; checked_at: string;
 };
-type NewFact = { claim: string; quote: string; source: string; kind?: string; published?: string };
+type NewFact = { claim: string; quote: string; source: string; title?: string; kind?: string; published?: string };
 
 const FACT_TAG = /\[(F[0-9a-f]{6}(?:\s*[,;]\s*F[0-9a-f]{6})*)\]/g;
 /** A sentence with one of these labels may state a figure without a saved fact. Readers see the label. */
+const CALCULATION = /\bour calculation\b/i;
+/** Lets a report keep a longer calculation that code cannot repeat. Readers see the label. */
+const UNREPEATED = /our calculation, not repeated by code/i;
 const OPEN_LABEL = /\((?:not checked against the full text|our calculation|our inference|unverified)[^)]*\)/i;
 const MIN_QUOTE = 15;
 const MAX_QUOTE = 1500;
@@ -24,15 +28,18 @@ const CONTEXT = 250;
 const factId = (fact: Pick<Fact, "claim" | "quote" | "source">): string =>
 	`F${createHash("sha256").update(JSON.stringify([sourceKey(fact.source), fact.claim, fact.quote])).digest("hex").slice(0, 6)}`;
 
-type Quantity = { value: string; unit: string; currency: string; text: string; minor: boolean };
+export type Quantity = { value: string; unit: string; currency: string; text: string; minor: boolean };
 const UNITS: [RegExp, string][] = [
 	[/^(?:%|percent\b|per cent\b)/i, "%"], [/^(?:basis points?|bps?)\b/i, "bp"], [/^(?:×|x(?![\p{L}\p{N}])|times\b|-?fold\b)/iu, "x"],
 	[/^(?:trillion|tn)\b/i, "t"], [/^(?:billion|bn)\b/i, "b"], [/^(?:million|mn)\b/i, "m"], [/^thousand\b/i, "k"], [/^[BMKTbmkt](?![\p{L}\p{N}])/u, ""],
 ];
 
+/** Tables in filings often arrive as raw HTML. */
+const stripTags = (text: string): string => text.replace(/<\/?[a-z][^<>]*>/gi, " ");
+
 /** Numbers with their scale and currency, so that $4.2 million is not taken for $4.2 billion. */
 export function quantities(text: string): Quantity[] {
-	const clean = text.replace(/https?:\/\/\S+/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ")
+	const clean = stripTags(text).replace(/https?:\/\/\S+/g, " ").replace(/\b(?:10|8|6|20|40)-[KQF]\b/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ")
 		.replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×").replace(/\\([%$])/g, "$1");
 	return [...clean.matchAll(/(?<![\p{L}\p{N}.])([$€£¥])?\s?(\d+(?:,\d{3})*(?:\.\d+)?)/gu)].map((match) => {
 		const rest = clean.slice(match.index + match[0].length).replace(/^[\s$*_-]{0,2}/, "");
@@ -50,15 +57,18 @@ export function quantities(text: string): Quantity[] {
 	});
 }
 
-const SCALES: Record<string, number> = { "": 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
 /** "410k" is 410,000 and "$1.2 billion" is "$1,200 million". Percentages and multiples have no such scale. */
 const sameAmount = (a: Quantity, b: Quantity): boolean => {
-	const [x, y] = [a, b].map((item) => Number(item.value) * (SCALES[item.unit] ?? NaN)) as [number, number];
+	const [x, y] = [amount(a), amount(b)];
 	return Math.abs(x - y) <= 1e-9 * Math.max(x, y);
 };
 const sameQuantity = (a: Quantity, b: Quantity): boolean =>
 	(a.currency === b.currency || !a.currency || !b.currency) && (a.value === b.value && (a.unit === b.unit || !a.unit || !b.unit) || sameAmount(a, b));
 const missingFrom = (stated: Quantity[], known: Quantity[]): string[] => [...new Set(stated.filter((item) => !known.some((other) => sameQuantity(item, other))).map((item) => item.text))];
+
+/** Filings and PDFs often have "Document" or a file name such as "cost-20260830" where the title should be. */
+const isFileName = (title: string | undefined): boolean =>
+	!title || /^(?:document|untitled|index)$/i.test(title.trim()) || /\d/.test(title) && (title.match(/(?<![\p{L}\p{N}])\p{L}{3,}(?![\p{L}\p{N}])/gu) ?? []).length < 3;
 
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
 export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string } {
@@ -82,16 +92,19 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
 	const { entry, at } = hit;
+	const text = stripTags(quote).replace(/\s+/g, " ").trim();
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
+	// The agent's title counts only when the source itself contains it.
+	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!)) ? input.title.trim() : official?.title;
 	const published = official?.published ?? input.published;
 	const fact: Fact = {
-		id: factId({ claim, quote, source: cited }), claim, quote, source: cited,
-		...(official?.title ? { title: official.title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
+		id: factId({ claim, quote: text, source: cited }), claim, quote: text, source: cited,
+		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
 		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
-		context: entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT).replace(/\s+/g, " ").trim(),
+		context: stripTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
 		text_sha256: createHash("sha256").update(entry.text).digest("hex"), checked_at: new Date().toISOString(),
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
@@ -111,6 +124,10 @@ export function parseLedger(text: string): { facts: Map<string, Fact>; damaged: 
 	return { facts, damaged };
 }
 
+/** Turns fact IDs written as "our calculation from F1a2b3c" or "[F1a2b3c context]" into normal tags. */
+const withTags = (markdown: string, facts: Map<string, Fact>): string =>
+	markdown.replace(/\[(F[0-9a-f]{6}) (?:context|quote)\]/g, "[$1]").replace(new RegExp(`${FACT_TAG.source}|(?<![\\w-])F[0-9a-f]{6}(?!\\w)`, "g"), (match) => (facts.has(match) ? `[${match}]` : match));
+
 const tagsIn = (text: string): string[] => [...text.matchAll(FACT_TAG)].flatMap((match) => match[1]!.split(/\s*[,;]\s*/));
 
 /** Splits prose into sentences and keeps a tag that follows the full stop with its sentence. */
@@ -126,15 +143,17 @@ export function sentences(line: string): string[] {
 	}, []);
 }
 
-type Problem = { line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[] };
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[] }; labelled: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+type Problem = { line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; calculations?: Calculation[] };
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftCheck {
-	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
-	const used = new Set<string>();
-	const quoted = new Map([...facts].map(([id, fact]) => [id, quantities(fact.quote)] as const));
+	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
+	const used = new Set<string>(), unrepeated = new Set<number>();
+	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
+	const claimed = new Map([...facts].map(([id, fact]) => [id, quantities(fact.claim).filter((item) => !item.minor)] as const));
+	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!]] as const));
 	let fenced = false, section = "";
-	for (const [index, line] of markdown.split("\n").entries()) {
+	for (const [index, line] of withTags(markdown, facts).split("\n").entries()) {
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
 		const heading = /^#{1,6}\s+(.*)/.exec(line);
 		if (heading) { section = heading[1]!; continue; }
@@ -147,6 +166,12 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 			if (unknown.length) unknownFacts.push({ ...row, ids: unknown });
 			const stated = quantities(sentence).filter((item) => !item.minor);
 			const missing = missingFrom(stated, ids.flatMap((id) => quoted.get(id) ?? []));
+			if (CALCULATION.test(sentence)) {
+				if (UNREPEATED.test(sentence)) unrepeated.add(row.line);
+				const inputs = ids.flatMap((id) => (claimed.get(id)?.length ? claimed.get(id)! : quoted.get(id) ?? []));
+				if (missing.length) recalculated.push({ ...row, ids, calculations: stated.filter((item) => missing.includes(item.text)).map((item) => recalculate(item, inputs)) });
+				continue;
+			}
 			if (OPEN_LABEL.test(sentence)) { if (missing.length || !ids.length) labelled.push({ ...row, ...(missing.length ? { figures: missing } : {}) }); continue; }
 			if (missing.length) {
 				// Suggest the facts that state the most of the missing figures.
@@ -158,7 +183,17 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 			} else if (!ids.length && sentence.replace(/[^\p{L}]/gu, "").length > 40 && !/^\s*\|/.test(sentence)) untagged.push(row);
 		}
 	}
-	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact }, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length };
+	// A number that is wrong where its inputs are cited is also wrong where it is only repeated.
+	const wrong = new Map(recalculated.flatMap(({ calculations }) => calculations!.filter(({ status }) => status === "wrong").map((item) => [item.figure, item] as const)));
+	const wrongCalculations = recalculated.flatMap(({ calculations, ...row }) => {
+		const found = calculations!.flatMap((item) => (item.status === "wrong" ? [item] : item.status === "not reproduced" && wrong.has(item.figure) ? [wrong.get(item.figure)!] : []));
+		return found.length ? [{ ...row, calculations: found }] : [];
+	});
+	const calculationsNotReproduced = recalculated.flatMap(({ calculations, ...row }) => {
+		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure }) => figure);
+		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
+	});
+	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length };
 }
 
 function link(source: string): string {
@@ -168,7 +203,7 @@ function link(source: string): string {
 
 /** Replaces fact IDs with numbered citations and builds Sources and the evidence file from the ledger. */
 export function renderReport(markdown: string, facts: Map<string, Fact>): { report: string; evidence: string } {
-	const lines = markdown.split("\n");
+	const lines = withTags(markdown, facts).split("\n");
 	const from = lines.findIndex((line) => /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b/i.test(line));
 	if (from >= 0) {
 		const next = lines.findIndex((line, index) => index > from && /^#{1,6}\s/.test(line));
@@ -186,17 +221,19 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 			cited.add(numbers.get(key)!);
 		}
 		return cited.size ? `[${[...cited].sort((a, b) => a - b).join(", ")}]` : "";
-	}).replace(/(\[\d+(?:, \d+)*\])(?:\s*\1)+/g, "$1").trimEnd();
+	}).replace(/(\[\d+(?:, \d+)*\])(?:[,\s]*\1)+/g, "$1").trimEnd();
 	const entries = [...usedBy].map(([key, list]) => {
-		const named = list.find((fact) => fact.authors?.length) ?? list.find((fact) => fact.title) ?? list[0]!;
+		const named = list.find((fact) => fact.authors?.length) ?? list.find((fact) => !isFileName(fact.title)) ?? list.find((fact) => fact.title) ?? list[0]!;
 		const authors = named.authors?.length ? `${named.authors[0]}${named.authors.length > 1 ? " et al." : ""}` : "";
 		const lead = [authors, named.published].filter(Boolean).join(", ");
 		return { number: numbers.get(key)!, text: `${lead ? `${lead}. ` : ""}${named.title ?? "(untitled)"}. ${link(named.source)}`, list };
 	});
 	const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|");
+	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => calculations!.map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : "not reproduced from the cited facts"} | ${line} |`));
 	const evidence = ["# Evidence", "", "Each quote below was matched by code against text fetched from the source. The match shows that the source contains these words, not that the claim interprets them correctly.",
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
-			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}" | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)])].join("\n");
+			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}" | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
+		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of the facts cited with it.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
 	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }
 
@@ -224,6 +261,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				claim: Type.String({ description: "One finding in your own words, with the figures as the source gives them." }),
 				quote: Type.String({ description: "The exact sentence from the source, copied from a tool result. Use … only for words you leave out." }),
 				source: Type.String({ description: "The URL, DOI, arXiv ID, or data file you read it in." }),
+				title: Type.Optional(Type.String({ description: "For filings, PDFs and data files whose page title is only a file name: the title as printed in the document, such as \"Costco Wholesale Corporation Reports Fourth Quarter Results\"." })),
 				kind: Type.Optional(Type.String({ description: "Source type: peer-reviewed, preprint, official filing, official statistics, company statement, news, analysis, documentation, dataset." })),
 				published: Type.Optional(Type.String({ description: "Publication date (YYYY-MM-DD, YYYY-MM or YYYY) if the page states one." })),
 			}), { minItems: 1, maxItems: 40 }),
@@ -277,7 +315,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
-					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out from cited facts, add (our calculation).",
+					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
+					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. Name the facts inside the label: (our calculation from [F1a2b3c], [F4d5e6f]). If it takes several steps, recalculate it with a tool and write (our calculation, not repeated by code: <formula>).",
+					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts it comes from: (our calculation from [F1a2b3c], [F4d5e6f]). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),
 			});
 		},

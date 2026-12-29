@@ -117,7 +117,7 @@ If direct search/no researcher subagents was chosen:
 - Save a fact for each figure and main claim that has none, then write `outputs/.drafts/<slug>-cited.md` with a fact ID after each claim.
 - Do not spawn the `verifier` subagent for simple direct-search runs.
 
-If researcher subagents were used, run the `verifier` agent after the draft exists. This step is mandatory and must complete before any reviewer runs. Do not run the `verifier` and `reviewer` in the same parallel `subagent` call.
+If you ran any `researcher` in Step 3, you are not in direct mode, whoever wrote the draft: run the `verifier` agent after the draft exists. This step is mandatory and must complete before any reviewer runs. Do not run the `verifier` and `reviewer` in the same parallel `subagent` call.
 
 Use this shape:
 
@@ -140,7 +140,7 @@ If direct search/no researcher subagents was chosen:
 - Fix FATAL issues before delivery.
 - Do not spawn the `reviewer` subagent for simple direct-search runs.
 
-If researcher subagents were used, only after `outputs/.drafts/<slug>-cited.md` exists, run the `reviewer` agent against it.
+If you ran any `researcher` in Step 3, run the `reviewer` agent once `outputs/.drafts/<slug>-cited.md` exists. Your own review does not replace it: do not write `outputs/.drafts/<slug>-verification.md` yourself.
 
 Use this shape:
 
@@ -185,7 +185,7 @@ Do not copy it by hand: run `feynman_fact_check` to write it:
 { "path": "<final candidate>", "ledger": "outputs/.drafts/<slug>-facts.jsonl", "output": "outputs/<slug>.md" }
 ```
 
-It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". Do not write the finished report yourself to get around the check.
+It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". For a number you worked out, write "(our calculation from [F1a2b3c], [F4d5e6f])" with the facts it comes from; the check repeats it. Do not write the finished report yourself to get around the check.
 
 Then run `feynman_citation_check` on the finished report against the draft:
 

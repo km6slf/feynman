@@ -60,7 +60,7 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
    { "path": "outputs/.drafts/<slug>-cited.md", "ledger": "outputs/.drafts/<slug>-facts.jsonl", "output": "outputs/<slug>.md" }
    ```
 
-   It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". Do not write the finished report yourself to get around the check.
+   It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". For a number you worked out, write "(our calculation from [F1a2b3c], [F4d5e6f])" with the facts it comes from; the check repeats it. Do not write the finished report yourself to get around the check.
 
    Then run `feynman_citation_check` on the finished report against the draft:
 
