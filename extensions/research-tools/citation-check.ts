@@ -5,11 +5,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { testableScienceDatabases } from "./science-databases.js";
-import { arrayValue, formatText, recordValue, stringValue } from "./science-database-utils.js";
+import { arrayValue, formatText, recordValue, stringValue, withTimeout } from "./science-database-utils.js";
 
 const MAX_DOI_LOOKUPS = 30;
 // When arXiv is down, the fallback indexes look up at most 10 IDs per call.
 const ARXIV_BATCH = 10;
+const MAX_URL_CHECKS = 40;
+const URL_TIMEOUT_MS = 15_000;
 const SOURCES_HEADING = /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b.*$/im;
 const ARXIV_ID = /(?:arxiv\.org\/(?:abs|pdf|html)\/|alphaxiv\.org\/(?:abs|overview)\/|arxiv:\s*|10\.48550\/arxiv\.)(\d{4}\.\d{4,5})/i;
 const DOI = /\b10\.\d{4,9}\/[^\s"'<>[\]{}|,;`]+/;
@@ -17,7 +19,7 @@ const LIST_ITEM = /^\s*(?:[-*+]|\[?\d+[.)\]])\s+/;
 
 type SourceRecord = { title: string; authors: string[]; year?: string };
 type Lookup = SourceRecord | "not_found" | "lookup_failed";
-export type SourceEntry = { line: number; text: string; arxivId?: string; doi?: string; hasUrl: boolean };
+export type SourceEntry = { line: number; text: string; arxivId?: string; doi?: string; urls: string[]; hasUrl: boolean };
 
 const words = (text: string): string[] =>
 	text.replace(/<[^>]+>/g, " ").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -45,7 +47,7 @@ export function parseSourceEntries(markdown: string): SourceEntry[] {
 	const { sources, firstSourceLine } = splitSources(markdown);
 	const entries: SourceEntry[] = [];
 	for (const [index, text] of sources.split("\n").entries()) {
-		if (LIST_ITEM.test(text)) entries.push({ line: firstSourceLine + index, text: text.trim(), hasUrl: false });
+		if (LIST_ITEM.test(text)) entries.push({ line: firstSourceLine + index, text: text.trim(), urls: [], hasUrl: false });
 		else if (text.trim() && /^\s+/.test(text) && entries.length) entries.at(-1)!.text += ` ${text.trim()}`;
 	}
 	return entries.map((entry) => {
@@ -53,8 +55,42 @@ export function parseSourceEntries(markdown: string): SourceEntry[] {
 		let doi = arxivId ? undefined : DOI.exec(entry.text)?.[0].replace(/[.*_:]+$/, "");
 		// Keep balanced parentheses, which are legal in DOIs, but drop a Markdown link's closing one.
 		while (doi?.endsWith(")") && doi.split(")").length > doi.split("(").length) doi = doi.slice(0, -1);
-		return { ...entry, arxivId, doi, hasUrl: /https?:\/\//i.test(entry.text) || Boolean(arxivId ?? doi) };
+		const urls = (entry.text.match(/https?:\/\/[^\s<>"|]+/g) ?? []).map((url) => url.replace(/[)\].,;*_]+$/, (end) => (end.startsWith(")") && url.includes("(") ? ")" : "")));
+		return { ...entry, arxivId, doi, urls, hasUrl: /https?:\/\//i.test(entry.text) || Boolean(arxivId ?? doi) };
 	});
+}
+
+/** Share of the official title's distinct words that the entry contains. */
+function titleOverlap(entry: string, title: string): number {
+	const wanted = new Set(words(title));
+	const have = new Set(words(entry));
+	return [...wanted].filter((word) => have.has(word)).length / Math.max(1, wanted.size);
+}
+
+type UrlState = "live" | "dead" | "not_opened";
+
+async function openUrl(url: string): Promise<UrlState> {
+	try {
+		const { hostname } = new URL(url);
+		// Citations point to public sites; never probe the local network.
+		if (!hostname.includes(".") || /^[\d.]+$|:|\.(?:local|internal|lan|localhost)$/i.test(hostname)) return "not_opened";
+		return await withTimeout(URL_TIMEOUT_MS, async (signal) => {
+			const response = await fetch(url, { headers: { accept: "text/html,application/pdf;q=0.9,*/*;q=0.5", "user-agent": "Mozilla/5.0 (compatible; feynman-citation-check/1.0)" }, signal });
+			await response.body?.cancel();
+			return response.status === 404 || response.status === 410 ? "dead" : response.ok ? "live" : "not_opened";
+		});
+	} catch (error) {
+		return recordValue((error as { cause?: unknown })?.cause).code === "ENOTFOUND" ? "dead" : "not_opened";
+	}
+}
+
+async function openUrls(urls: string[]): Promise<Map<string, UrlState>> {
+	const states = new Map<string, UrlState>();
+	const queue = urls.slice(0, MAX_URL_CHECKS);
+	await Promise.all(Array.from({ length: 6 }, async () => {
+		for (let url = queue.shift(); url; url = queue.shift()) states.set(url, await openUrl(url));
+	}));
+	return states;
 }
 
 // Percentages, decimals, multipliers, model sizes and other counts. Bare integers below 100 and
@@ -136,7 +172,11 @@ async function lookUpDois(dois: string[]): Promise<Map<string, Lookup>> {
 export async function checkCitations(markdown: string, baseline?: string): Promise<Record<string, unknown>> {
 	const entries = parseSourceEntries(markdown);
 	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
-	const [arxiv, dois] = await Promise.all([lookUpArxiv(unique(entries.map((e) => e.arxivId))), lookUpDois(unique(entries.map((e) => e.doi)))]);
+	// arXiv and DOI entries are settled by their index record; the rest have only their link.
+	const linkOnly = entries.filter((entry) => !entry.arxivId && !entry.doi);
+	const [arxiv, dois, urlStates] = await Promise.all([
+		lookUpArxiv(unique(entries.map((e) => e.arxivId))), lookUpDois(unique(entries.map((e) => e.doi))), openUrls(unique(linkOnly.flatMap((e) => e.urls))),
+	]);
 	const titleProblems: Record<string, unknown>[] = [], notFound: Record<string, unknown>[] = [], notChecked: Record<string, unknown>[] = [];
 	let matched = 0;
 	for (const entry of entries) {
@@ -147,24 +187,28 @@ export async function checkCitations(markdown: string, baseline?: string): Promi
 		if (record === "not_found") notFound.push(row);
 		else if (!record || record === "lookup_failed") notChecked.push(row);
 		else if (hasFullTitle(entry.text, record.title)) matched += 1;
-		else titleProblems.push({ ...row, officialTitle: record.title, officialAuthors: record.authors, officialYear: record.year });
+		else titleProblems.push({ ...row, ...(titleOverlap(entry.text, record.title) < 0.5 ? { possiblyDifferentPaper: true } : {}), officialTitle: record.title, officialAuthors: record.authors, officialYear: record.year });
 	}
 	const missingUrl = entries.filter((entry) => !entry.hasUrl).map(({ line, text }) => ({ line, entry: text }));
+	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
+	const deadUrls = linkProblems("dead"), notOpenedUrls = linkProblems("not_opened");
 	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
-	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !dropped?.length;
+	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length;
 	return {
 		ok,
 		sourcesListed: entries.length,
 		titlesMatched: matched,
 		...(entries.length ? {} : { note: "No Sources or References list was found in this file, so no titles were checked." }),
-		titleProblems, notFound, notChecked, missingUrl,
+		titleProblems, notFound, deadUrls, notOpenedUrls, notChecked, missingUrl,
 		...(dropped ? { droppedFigures: dropped } : {}),
 		nextSteps: [
-			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper, the identifier is wrong: find the right one."] : []),
-			...(notFound.length ? ["notFound: the identifier does not exist. Correct it."] : []),
-			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or record it as not checked."] : []),
+			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper (likely where possiblyDifferentPaper is set), search for the cited title. If no such paper exists, remove the source and every claim that depends only on it."] : []),
+			...(notFound.length ? ["notFound: the identifier does not exist. Search for the cited title and use the real record. If no such paper exists, remove the source and every claim that depends only on it."] : []),
+			...(deadUrls.length ? ["deadUrls: the page does not exist. Search for the title. If no such source exists, remove it and every claim that depends only on it."] : []),
+			...(notOpenedUrls.length ? ["notOpenedUrls: the page was blocked or did not load, so this check could not show that the source exists. Open it with fetch_content or find the same title and author with a search. If neither works, remove the source and every claim that depends only on it."] : []),
+			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or confirm it in another index."] : []),
 			...(missingUrl.length ? ["missingUrl: add the direct URL."] : []),
-			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it. List every figure you leave out, with that reason, in the provenance file."] : []),
+			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it, or that the source does not exist. List every figure you leave out, with that reason, in the provenance file."] : []),
 		],
 	};
 }
@@ -173,7 +217,7 @@ export function registerCitationCheckTool(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "feynman_citation_check",
 		label: "Citation Check",
-		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. Read-only.",
+		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds identifiers and links that do not exist and sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. Read-only.",
 		promptSnippet: "Check source titles against arXiv and Crossref, and list figures lost since an earlier draft.",
 		parameters: Type.Object({
 			path: Type.String({ description: "Markdown file to check, relative to the workspace." }),

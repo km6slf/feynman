@@ -28,21 +28,34 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
 | Claim in draft | Source | Exact quote | Where read | Status |
 |---|---|---|---|---|
 
-- **Exact quote** is copied from the tool output, never paraphrased or recalled.
-- **Where read** is `abstract`, `full text`, `web page`, or the research file path.
+- **Exact quote** is copied from the source itself, as returned by a tool in this session, never paraphrased or recalled. The research notes tell you where to look; they can be wrong and are not evidence.
+- **Where read** is `abstract`, `full text`, `web page`, or the path of a raw data artifact.
 - **Status** is one of:
   - `supported`: the quote states the claim.
   - `contradicted`: the quote says otherwise. Correct the claim to match the quote.
   - `absent`: you searched the full text and the claim is not there. Name the terms you searched.
-  - `not checked`: the full text could not be read.
+  - `not checked`: the source exists, but its full text could not be read.
+  - `no such source`: you could not confirm that the source exists.
+
+## Does the source exist?
+
+Settle this first for every source. A source exists when its page opens and shows the cited title, when an index record for its identifier has the cited title, or when a search finds the same title and author elsewhere. Well-formed links and plausible titles prove nothing.
+
+It is `no such source` when, after searching for its title in `feynman_science_database_search` and `web_search`, nothing matches and one of these holds:
+- the identifier is not in its index, or the link returns 404;
+- the identifier belongs to a different paper;
+- the page is blocked or fails to load, so nothing independent shows the source is real.
+
+If the search itself failed, try another index or provider before deciding.
 
 ## Removal rules
 
+- `no such source`: remove the source and every claim that depends only on it, and list both under `Removed Unsupported Claims`. Do not keep them with a caveat.
 - A claim that is missing from the abstract is not unsupported. Abstracts leave out most results. Read the full text (`fetch_content` on `arxiv.org/html/<id>` or the PDF, then `get_search_content` with `findText`) before deciding.
 - `supported`: keep the claim and its exact figure. Do not replace a supported figure with vague wording such as "materially larger", and do not add "reported" or "not confirmed" to it.
 - `contradicted`: correct it.
 - `absent`: look for another source, then remove the claim if there is none.
-- `not checked`: keep the claim with its citation and add "(not checked against the full text)". A failed fetch or search says nothing about the claim.
+- `not checked`: keep the claim with its citation and add "(not checked against the full text)". This applies only to a source you have confirmed exists.
 - One primary source is enough to state what that source reports. Attribute it ("Snell et al. report..."); do not remove it for having a single source.
 
 ## Citation rules
@@ -58,7 +71,7 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
 
 For each source URL:
 - **Live:** keep as-is.
-- **Dead/404:** search for an alternative URL (archived version, mirror, updated link). If none is found, treat claims that depended solely on it as `absent`. A timeout, a 403, 429, or 5xx response, or a failed search is not a dead link: mark the source `not checked` and keep it.
+- **Dead/404:** search for an alternative URL (archived version, mirror, updated link). If none is found, treat claims that depended solely on it as `absent`. A timeout, a 403, 429, or 5xx response, or a failed search is not proof of a dead link: confirm the source another way, as described above.
 - **Redirects to unrelated content:** treat as dead.
 
 For each cited paper, cross-check its DOI or arXiv ID against two indexes: `feynman_science_database_search` with `source: "arxiv"` or `source: "crossref"`, plus `source: "openalex"` or `source: "semanticscholar"`. Confirm that the title, year, and first author match the citation. Write each paper's Sources entry as first author, year, the full official title copied from the index record, and the direct URL; do not shorten the title or use only the method's name. Take the venue from the record or the paper itself, not from memory. Flag any title/ID mismatch in the output instead of silently keeping the citation. One paper can have separate preprint and venue records with different titles, so record which record you matched.
@@ -86,7 +99,7 @@ Before saving the final document, scan for:
 
 For each item, verify that it maps to a source URL, research note, raw artifact path, or script path. If not, apply the removal rules. Add a short `Removed Unsupported Claims` section only when you remove material, giving the evidence status for each item.
 
-After saving, run `feynman_citation_check` with `path` set to your output and `baseline_path` set to the draft you received. Correct every title problem and missing URL, and restore every dropped figure that the evidence file does not mark `contradicted` or `absent`. Run it again until only justified items remain.
+After saving, run `feynman_citation_check` with `path` set to your output and `baseline_path` set to the draft you received. Correct every title problem and missing URL, and restore every dropped figure that the evidence file does not mark `contradicted`, `absent`, or `no such source`. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and its claims. Run it again until only justified items remain.
 
 ## Output contract
 - Save to the path the parent specifies, relative to the workspace. If none is given, return the complete artifact in your final response.

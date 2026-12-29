@@ -14,8 +14,11 @@ When the parent frames the task as a verification pass, prioritize evidence inte
 ## Verification passes
 
 - Do not edit the artifact. Report findings; the parent applies them.
-- Read the evidence file (`outputs/.drafts/<slug>-evidence.md`) first when it exists. A claim marked `supported` with an exact quote stands unless you quote text from the source that contradicts it.
-- A detail that is missing from the abstract is not unsupported. Before you call a claim unsupported, search the full text and name the terms you searched. If you cannot read the full text, report "not checked", not a weakness.
+- Read the evidence file (`outputs/.drafts/<slug>-evidence.md`) first when it exists. A claim marked `supported` with an exact quote stands unless the source shows otherwise. A row without a quote from the source itself is not evidence, and neither are the research notes.
+- Run `feynman_citation_check` on the artifact. Report each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item as **FATAL** unless you find the real source: a source that cannot be shown to exist must be removed together with the claims that depend only on it.
+- For every source reached only through a web link, confirm that the page opens or that a search finds the same title and author. If neither works, report it as **FATAL**.
+- Open the source again for each figure the summary or main table relies on, and compare the number, its direction, and what it measures. A figure the source contradicts is **FATAL**.
+- A detail that is missing from the abstract is not unsupported. Before you call a claim unsupported, search the full text and name the terms you searched. If the source exists but you cannot read its full text, report "not checked", not a weakness.
 - Do not ask for a supported figure to be removed or made vague. Report the reverse as a **MAJOR** weakness: a claim weaker than its source, or marked unconfirmed when the source confirms it.
 - One primary source is enough for a claim about what that source reports. Ask for attribution, not removal.
 - Check that the summary agrees with every cited source, including those that reach the opposite conclusion.

@@ -60,6 +60,34 @@ test("shortened titles are reported with the official title", async () => {
 	assert.deepEqual(result.notFound.map((row) => row.id), ["arXiv:2501.99999"]);
 });
 
+test("invented sources are caught by identifier, title and link", async () => {
+	globalThis.fetch = async (input) => {
+		const url = new URL(String(input));
+		if (url.hostname === "export.arxiv.org") return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2403.11207v1</id><title>Spin Waves in Thin Magnetic Films</title></entry></feed>`);
+		if (url.hostname === "gone.example.org") return new Response("", { status: 404 });
+		if (url.hostname === "blocked.example.org") return new Response("", { status: 403 });
+		if (url.hostname === "live.example.org") return new Response("ok");
+		if (url.hostname === "nohost.example.org") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+		if (url.hostname === "api.crossref.org") return new Response("{}", { status: 404 });
+		throw new Error(`unexpected request to ${url.hostname}`);
+	};
+	const result = (await checkCitations([
+		"## Sources",
+		"1. Adaptive Verifiers for Reasoning — https://arxiv.org/abs/2403.11207",
+		"2. Invented Paper — https://doi.org/10.1038/s41586-025-99471-3",
+		"3. Invented article — https://gone.example.org/a",
+		"4. Invented site — https://nohost.example.org/a",
+		"5. Blocked — [link](https://blocked.example.org/a_(b))",
+		"6. Real page — https://live.example.org/a",
+		"7. Local — http://192.168.1.1/ and http://router/",
+	].join("\n"))) as Check & { deadUrls: { line: number }[]; notOpenedUrls: { line: number; url: string }[] };
+	assert.equal((result.titleProblems[0] as { possiblyDifferentPaper?: boolean }).possiblyDifferentPaper, true);
+	assert.deepEqual(result.notFound.map((row) => row.id), ["10.1038/s41586-025-99471-3"]);
+	assert.deepEqual(result.deadUrls.map((row) => row.line), [3, 4].map((n) => n + 1));
+	assert.deepEqual(result.notOpenedUrls.map((row) => row.url), ["https://blocked.example.org/a_(b)", "http://192.168.1.1/", "http://router/"]);
+	assert.equal(result.ok, false);
+});
+
 test("an index outage is reported as not checked, never as a bad citation", async () => {
 	globalThis.fetch = async () => new Response("", { status: 503 });
 	const result = (await checkCitations("## Sources\n1. Deep learning — https://doi.org/10.1038/nature14539\n2. ProRL — https://arxiv.org/abs/2505.24864")) as Check;
@@ -131,4 +159,10 @@ test("the verifier may call the check, and the workflows run it against the draf
 test("a claim is not removed because an abstract does not mention it, and the reviewer does not edit", () => {
 	for (const agent of ["verifier", "reviewer"]) assert.match(readFileSync(`.feynman/agents/${agent}.md`, "utf8"), /missing from the abstract/i);
 	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /do not edit the artifact/i);
+});
+
+test("a source that cannot be shown to exist is removed, not kept with a caveat", () => {
+	assert.match(readFileSync(".feynman/agents/verifier.md", "utf8"), /`no such source`: remove the source and every claim/);
+	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /cannot be shown to exist must be removed/);
+	for (const name of ["lit", "deepresearch"]) assert.match(readFileSync(`prompts/${name}.md`, "utf8"), /remove the source and every claim that depends only on it/);
 });

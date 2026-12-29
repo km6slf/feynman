@@ -36,18 +36,18 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
    ```json
    {
      "agent": "reviewer",
-     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
      "output": "outputs/.drafts/<slug>-verification.md"
    }
    ```
 
-   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
+   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
 6. **Deliver** — Save the final literature review to `outputs/<slug>.md`, then run `feynman_citation_check` on the final file against the draft:
 
    ```json
    { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
    ```
 
-   Fix every title problem and missing URL. Restore every dropped figure unless `outputs/.drafts/<slug>-evidence.md` marks it `contradicted` or `absent`; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing.
+   Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless `outputs/.drafts/<slug>-evidence.md` marks it `contradicted`, `absent`, or `no such source`; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing.
 
    Write a provenance record alongside it as `outputs/<slug>.provenance.md` listing: date, sources consulted vs. accepted vs. rejected, verification status, and intermediate research files used; for publication-corpus reviews, include the publication-log path and unresolved corpus gaps. Before you stop, verify on disk that both files exist; do not stop at an intermediate cited draft alone.

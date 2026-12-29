@@ -100,7 +100,7 @@ Include:
 
 Before citation, sweep the draft:
 - Every critical claim, number, figure, table, or benchmark must map to a source URL, research note, raw artifact path, or command/script output.
-- Remove a claim only when its source contradicts it or its full text does not contain it. A detail missing from the abstract, or a source you could not open, is not grounds for removal; mark it as not checked.
+- Remove a claim when its source contradicts it, its full text does not contain it, or the source cannot be shown to exist. A detail that is only missing from the abstract is not grounds for removal; if a real source's full text cannot be opened, mark the claim as not checked.
 - Keep supported figures exact.
 - Give each paper in Sources its full official title and URL.
 - Do not change the draft file after this step; delivery compares against it.
@@ -145,12 +145,12 @@ Use this shape:
 {
   "agent": "reviewer",
   "async": true,
-  "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+  "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
   "output": "outputs/.drafts/<slug>-verification.md"
 }
 ```
 
-Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
+Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
 
 When applying reviewer fixes, do not issue one giant `edit` tool call with many replacements. Use small localized edits only for 1-3 simple corrections. For section rewrites, table rewrites, or more than 3 substantive fixes, read the cited draft and write a corrected full file to `outputs/.drafts/<slug>-revised.md` instead.
 
@@ -168,7 +168,7 @@ Then run `feynman_citation_check` on the final file against the draft:
 { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
 ```
 
-Fix every title problem and missing URL. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
+Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
 
 Write provenance next to it as `<slug>.provenance.md`:
 
