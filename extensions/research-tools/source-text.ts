@@ -218,6 +218,8 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 	}
 }
 
+const READS_BEFORE_REMINDER = 6;
+
 export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	const texts = new SourceTexts();
 	// A resumed session keeps what it read before, so rebuild the texts from its history.
@@ -230,9 +232,15 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 			if (message.role === "toolResult") captureSourceText(texts, { toolName: message.toolName, input: inputs.get(message.toolCallId) ?? {}, content: message.content, details: message.details, isError: message.isError }, ctx.cwd);
 		}
 	});
+	// Long pages push earlier ones out of the model's context, so findings that wait are read twice.
+	let unsaved = 0;
 	pi.on("tool_result", (event, ctx) => {
 		captureSourceText(texts, event as unknown as ToolResult, ctx.cwd);
-		return undefined;
+		if (event.toolName === "feynman_fact_save") unsaved = 0;
+		if (event.isError || !/^(?:fetch_content|get_search_content)$/.test(event.toolName)) return undefined;
+		unsaved += 1;
+		if (unsaved < READS_BEFORE_REMINDER || unsaved % 2 || !pi.getActiveTools().includes("feynman_fact_save")) return undefined;
+		return { content: [...event.content, { type: "text" as const, text: `[Reminder from Feynman, not part of the page] You have read ${unsaved} pages since you last saved a fact. Save what you found now with feynman_fact_save, before you open another page.` }] };
 	});
 	return texts;
 }

@@ -154,6 +154,7 @@ test("quantities separate figures from prose numbers", () => {
 
 test("section numbers and version names are not figures, but results next to a name are", () => {
 	const main = (text: string) => quantities(text).filter((q) => !q.minor).map((q) => q.value + q.unit);
+	assert.deepEqual(main("Kinetics (2506.05333, 2504.00294v1) costs $2506.05333"), ["2506.05333"]);
 	assert.deepEqual(main("As §5.2 and Table 3.1 show, Claude 3.7 Sonnet, GPT-4.5 and Llama 3.1-70B differ"), ["70b"]);
 	assert.deepEqual(main("MATH 23.4 and GSM8K 52.9% at 2,000 tokens, up 1.24"), ["23.4", "52.9%", "2000", "1.24"]);
 });
@@ -203,4 +204,16 @@ test("agents and workflows use the ledger, and gaps go back to a researcher", ()
 		assert.match(prompt, /"agent": "researcher",\n\s*"task": "Follow-up on/);
 		assert.match(prompt, /Do not write the finished report yourself/);
 	}
+});
+
+test("a reader that saves nothing for several pages is reminded, and saving stops the reminder", () => {
+	let hook: (event: unknown, ctx: unknown) => { content: { text: string }[] } | undefined = () => undefined, active = ["feynman_fact_save"];
+	registerSourceCapture({ on: (name: string, handler: typeof hook) => { if (name === "tool_result") hook = handler; }, getActiveTools: () => active } as never);
+	const read = (count: number) => Array.from({ length: count }, () => hook(page(PAPER, oracle), { cwd: "/work" })?.content.at(-1)!.text);
+	assert.deepEqual(read(5), Array(5).fill(undefined));
+	assert.match(read(1)[0]!, /read 6 pages since you last saved a fact/);
+	hook({ toolName: "feynman_fact_save", input: {}, content: [] }, { cwd: "/work" });
+	assert.deepEqual(read(5), Array(5).fill(undefined));
+	active = [];
+	assert.equal(read(1)[0], undefined);
 });

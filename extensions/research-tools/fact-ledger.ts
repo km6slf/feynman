@@ -39,7 +39,7 @@ const stripTags = (text: string): string => text.replace(/<\/?[a-z][^<>]*>/gi, "
 
 /** Numbers with their scale and currency, so that $4.2 million is not taken for $4.2 billion. */
 export function quantities(text: string): Quantity[] {
-	const clean = stripTags(text).replace(/https?:\/\/\S+/g, " ").replace(/\b(?:10|8|6|20|40)-[KQF]\b/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ")
+	const clean = stripTags(text).replace(/https?:\/\/\S+/g, " ").replace(/\b(?:10|8|6|20|40)-[KQF]\b/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?|(?<![\d.,$€£])\d{2}(?:0[1-9]|1[0-2])\.\d{5}(?:v\d+)?(?![\d%])/gi, " ")
 		.replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×").replace(/\\([%$])/g, "$1");
 	return [...clean.matchAll(/(?<![\p{L}\p{N}.])([$€£¥])?\s?(\d+(?:,\d{3})*(?:\.\d+)?)/gu)].map((match) => {
 		const rest = clean.slice(match.index + match[0].length).replace(/^[\s$*_-]{0,2}/, "");
