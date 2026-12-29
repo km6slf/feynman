@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { logSearch, missingPassages } from "./page-search.js";
+import { logSearch, missingPassages, storedPages } from "./page-search.js";
 import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
 
 export type ReadAs = "index record" | "page" | "file";
@@ -107,7 +107,7 @@ function findParts(text: string, quote: string, read: typeof comparable): { star
 	const { value, positions } = read(text);
 	let from = 0, start = -1, end = -1;
 	for (const part of parts) {
-		const at = findWhole(value, part, from);
+		const at = findWhole(text, value, positions, part, from);
 		if (at < 0) return undefined;
 		if (start < 0) start = positions[at]!;
 		end = positions[at + part.length - 1]! + 1;
@@ -116,12 +116,14 @@ function findParts(text: string, quote: string, read: typeof comparable): { star
 	return { start, end };
 }
 
-/** A match must not begin or end inside a number: "8%" is not in "18%". */
-function findWhole(text: string, part: string, from: number): number {
+/** A match must not begin or end inside a number: "8%" is not in "18%". Two numbers with a space between them are not one. */
+function findWhole(page: string, text: string, positions: number[], part: string, from: number): number {
 	const digit = /[\d.]/;
+	const joined = (index: number) => /^,?$/.test(page.slice(positions[index]! + 1, positions[index + 1]));
 	for (let at = text.indexOf(part, from); at >= 0; at = text.indexOf(part, at + 1)) {
-		const cutsStart = /\d/.test(part[0]!) && digit.test(text[at - 1] ?? "");
-		const cutsEnd = /\d/.test(part.at(-1)!) && digit.test(text[at + part.length] ?? "");
+		const end = at + part.length;
+		const cutsStart = /\d/.test(part[0]!) && digit.test(text[at - 1] ?? "") && joined(at - 1);
+		const cutsEnd = /\d/.test(part.at(-1)!) && digit.test(text[end] ?? "") && joined(end - 1);
 		if (!cutsStart && !cutsEnd) return at;
 	}
 	return -1;
@@ -178,7 +180,7 @@ export class SourceTexts {
 type ToolResult = { toolName: string; input: Record<string, unknown>; content: { type: string; text?: string }[]; details?: unknown; isError?: boolean };
 
 /** Registers the text of one tool result under the source it came from. */
-export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: string): void {
+export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: string, cacheDir?: string): void {
 	if (event.isError) return;
 	if (event.toolName === "write" || event.toolName === "edit") {
 		const path = stringValue(event.input.path ?? event.input.file_path);
@@ -190,6 +192,8 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 	const { input } = event;
 	if (event.toolName === "fetch_content") {
 		const urls = arrayValue(details.urls);
+		// A quote may come from any part of a fetched page, not only from the part that was shown.
+		if (!input.prompt && /^(?:readable|raw)$/.test(String(details.mode ?? input.mode ?? "readable"))) for (const page of storedPages(stringValue(details.responseId), cacheDir)) texts.add({ source: page.url, title: page.title, readAs: "page", text: page.content });
 		// Several URLs return only a list of titles. Other modes return a model's words, not the page's.
 		if (urls.length !== 1 || details.error || details.successful === 0 || input.prompt || !/^(?:readable|raw)$/.test(String(details.mode ?? input.mode ?? "readable"))) return;
 		const clone = /^Repository cloned to: (\S.*)$/m.exec(text)?.[1]?.trim();

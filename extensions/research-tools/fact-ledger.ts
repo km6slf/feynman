@@ -12,7 +12,7 @@ import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTex
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
-	kind?: string; read_as: string; context: string; text_sha256: string; checked_at: string;
+	kind?: string; read_as: string; scale?: string; context: string; text_sha256: string; checked_at: string;
 };
 type NewFact = { claim: string; quote: string; source: string; title?: string; kind?: string; published?: string };
 
@@ -41,6 +41,9 @@ function tableScale(text: string, at: number): string {
 	const before = stated.filter(({ index }) => index < at).at(-1);
 	return before?.unit ?? (new Set(stated.map(({ unit }) => unit)).size === 1 ? stated[0]!.unit : "");
 }
+
+/** "10,383" from a table headed "in millions" is also $10.383 billion. */
+const withScale = (items: Quantity[], scale = ""): Quantity[] => (scale ? items.filter((item) => !item.unit && !item.minor).map((item) => ({ ...item, unit: scale })) : []);
 
 /** Numbers with their scale and currency, so that $4.2 million is not taken for $4.2 billion. */
 export function quantities(text: string): Quantity[] {
@@ -94,8 +97,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 			: "No text from this source has been read in this session. Open it with fetch_content (then get_search_content if you fetched several urls), or look up its record, and save the fact again. Search result pages, summaries and research notes do not count." };
 	}
 	const scale = tableScale(hit.entry.text, hit.at.start), inQuote = quantities(quote);
-	// "10,383" in a table headed "in millions" also supports "$10.383 billion".
-	const known = [...inQuote, ...(scale ? inQuote.filter((item) => !item.unit).map((item) => ({ ...item, unit: scale })) : [])], stated = quantities(claim);
+	const known = [...inQuote, ...withScale(inQuote, scale)], stated = quantities(claim);
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
 	const { entry, at } = hit;
@@ -111,6 +113,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 		id: factId({ claim, quote: text, source: cited }), claim, quote: text, source: cited,
 		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
 		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
+		...(scale ? { scale } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
 		context: withoutTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
 		text_sha256: createHash("sha256").update(entry.text).digest("hex"), checked_at: new Date().toISOString(),
@@ -164,7 +167,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
 	const claimed = new Map([...facts].map(([id, fact]) => [id, quantities(fact.claim).filter((item) => !item.minor)] as const));
-	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!]] as const));
+	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!].flatMap((item) => [item, ...withScale([item], fact.scale)])] as const));
 	let fenced = false, section = "";
 	for (const [index, line] of withTags(markdown, facts).split("\n").entries()) {
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
@@ -175,7 +178,8 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
 			if (ABSENCE.test(sentence) && !CALCULATION.test(sentence) && !/\bderived\b/i.test(sentence)) {
 				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
-				const notSearched = terms.filter((term) => !searched.has(term.toLowerCase()));
+				// A search for "eCommerce" also covers "eCommerce sales".
+				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			const ids = tagsIn(sentence);
@@ -186,7 +190,8 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			const missing = missingFrom(stated, ids.flatMap((id) => quoted.get(id) ?? []));
 			if (CALCULATION.test(sentence)) {
 				if (UNREPEATED.test(sentence)) unrepeated.add(row.line);
-				const inputs = ids.flatMap((id) => (claimed.get(id)?.length ? claimed.get(id)! : quoted.get(id) ?? []));
+				// In calculations a scaled amount replaces the bare one; per-share amounts keep both readings.
+				const inputs = ids.flatMap((id) => { const own = claimed.get(id)?.length ? claimed.get(id)! : quantities(facts.get(id)?.quote ?? ""); return own.flatMap((item) => { const scaled = withScale([item], facts.get(id)?.scale); return scaled.length && !item.value.includes(".") ? scaled : [item, ...scaled]; }); });
 				if (missing.length) recalculated.push({ ...row, ids, calculations: stated.filter((item) => missing.includes(item.text)).map((item) => recalculate(item, inputs)) });
 				continue;
 			}
@@ -208,7 +213,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		return found.length ? [{ ...row, calculations: found }] : [];
 	});
 	const calculationsNotReproduced = recalculated.flatMap(({ calculations, ...row }) => {
-		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure }) => figure);
+		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
 	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length };
@@ -336,7 +341,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
-					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. Name the facts inside the label: (our calculation from [F1a2b3c], [F4d5e6f]). If it takes several steps, recalculate it with a tool and write (our calculation, not repeated by code: <formula>).",
+					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Name the facts inside the label: (our calculation from [F1a2b3c], [F4d5e6f]). If it takes several steps, recalculate it with a tool and write (our calculation, not repeated by code: <formula>).",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts it comes from: (our calculation from [F1a2b3c], [F4d5e6f]). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),

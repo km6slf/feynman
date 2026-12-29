@@ -7,11 +7,15 @@ export const amount = (item: Quantity): number => Number(item.value) * (SCALES[i
 
 const show = (item: Quantity): string => item.text.replace(/\s+/g, " ");
 
-export type Calculation = { figure: string; status: "matches" | "wrong" | "not reproduced"; working?: string };
+export type Calculation = { figure: string; status: "matches" | "wrong" | "not reproduced"; working?: string; closest?: string };
+
+/** Among more amounts than this, an unrelated pair often comes close to any number by chance. */
+const FEW_AMOUNTS = 4;
 
 /**
  * Repeats a stated ratio, growth rate, difference or sum from the figures of the cited facts.
  * "wrong" means that one of them gives almost the stated number, so it was miscalculated or misrounded.
+ * With many amounts to choose from, the near miss is only offered as `closest`.
  */
 export function recalculate(stated: Quantity, inputs: Quantity[]): Calculation {
 	const scale = SCALES[stated.unit] ?? 1;
@@ -39,6 +43,8 @@ export function recalculate(stated: Quantity, inputs: Quantity[]): Calculation {
 	const figure = show(stated);
 	// Inputs are often rounded themselves, so allow slightly more than half a unit in the last place.
 	if (best && best.off <= 0.6) return { figure, status: "matches", working: best.working };
-	if (best && best.off <= 3 && step / target < 0.02) return { figure, status: "wrong", working: `${best.working} = ${Number((best.result / scale).toFixed(Math.max(0, Math.round(-Math.log10(step / scale)))))}${stated.unit === "%" ? "%" : ` ${stated.unit}`.trimEnd()}` };
-	return { figure, status: "not reproduced" };
+	const near = best && best.off <= 3 && step / target < 0.02 ? `${best.working} = ${Number((best.result / scale).toFixed(Math.max(0, Math.round(-Math.log10(step / scale)))))}${stated.unit === "%" ? "%" : ` ${stated.unit}`.trimEnd()}` : undefined;
+	const amounts = new Set(inputs.filter((item) => !/^(?:%|bp|x)$/.test(item.unit)).map(amount)).size;
+	if (near && amounts <= FEW_AMOUNTS) return { figure, status: "wrong", working: near };
+	return { figure, status: "not reproduced", ...(near ? { closest: near } : {}) };
 }

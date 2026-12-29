@@ -116,6 +116,38 @@ test("a search for a common word returns the passages with figures, and they can
 	assert.deepEqual(passages("no such word", ["ecommerce"]), { text: "", shown: 0, total: 0 });
 });
 
+test("table figures keep their scale, and a chance near miss does not make a right figure wrong", () => {
+	const row = "Total revenue 219,823 200,046 Operating income 7,647 6,878 Total revenue 42,770 38,266 Operating income 1,931 1,656 Total revenue 303,154 275,235 Operating income 11,685 10,383";
+	const texts = opened(page(PAPER, `(dollars in millions) ${row}. Net sales were $297.2 billion, from $269.9 billion last year.`));
+	const segments = fact(save(texts, "Operating income: US $7,647 (revenue $219,823); Other $1,931 (revenue $42,770); total $11,685. FY2025: US $6,878; Other $1,656; total $10,383", row, PAPER));
+	const sales = fact(save(texts, "Net sales were $297.2B, from $269.9B", "Net sales were $297.2 billion, from $269.9 billion last year.", PAPER));
+	const facts = new Map([segments, sales].map((item) => [item.id, item] as const));
+	assert.equal(segments.scale, "m");
+	assert.equal(checkDraft(`Operating income was $11.685B, from $10,383 million [${segments.id}].`, facts).blocking, 0);
+	assert.equal(checkDraft(`Operating income was $11.685 trillion [${segments.id}].`, facts).blocking, 1);
+	const from = `(our calculation from [${segments.id}], [${sales.id}])`;
+	assert.equal(checkDraft(`The margin was 3.93%, from 3.85% ${from}.`, facts).blocking, 0);
+	const wrong = checkDraft(`The margin was 3.99% ${from}.`, facts).problems;
+	assert.deepEqual([wrong.wrongCalculations.length, wrong.calculationsNotReproduced.length], [0, 1]);
+});
+
+test("a quote may end at a number that another number follows, but not inside one", () => {
+	const text = "We operated 774 gas stations at the end of 2026.\n\n4\n\nPaid members 84,100 81,000 76,200\n\n1 Includes 1,010 others and a rate of 18% or 0.85";
+	for (const quote of ["We operated 774 gas stations at the end of 2026.", "Paid members 84,100 81,000 76,200", "81,000 76,200"]) assert.ok(findQuote(text, quote), quote);
+	for (const quote of ["Paid members 84,100 81,000 76,2", "Paid members 84", "Includes 1", "010 others", "8% or 0.85", "85"]) assert.equal(findQuote(text, quote), undefined, quote);
+});
+
+test("a quote may come from a part of a fetched page that was not shown", () => {
+	const cache = mkdtempSync(join(tmpdir(), "stored-pages-")), row = "Membership fees\n\n$\n\n5,907\u00a0\n\n$\n\n5,323\u00a0";
+	writeFileSync(join(cache, "page1.json"), JSON.stringify({ urls: [{ url: PAPER, title: "Annual Report", content: `(amounts in millions)\n\n${row}`, error: null }, { url: REPO, title: "", content: "404", error: "Not found" }] }));
+	const read = (extra: Record<string, unknown>) => { const texts = new SourceTexts(); captureSourceText(texts, { toolName: "fetch_content", input: { urls: [PAPER, REPO] }, content: [{ type: "text", text: "2 URLs fetched" }], details: { urls: [PAPER, REPO], successful: 1, responseId: "page1", ...extra } }, "/w", cache); return texts; };
+	assert.equal(fact(save(read({}), "Membership fees were $5.907 billion", "Membership fees $ 5,907 $ 5,323", PAPER)).title, "Annual Report");
+	assert.match(problem(save(read({}), "Membership fees were $5.970 billion", "Membership fees $ 5,970 $ 5,323", PAPER)), /not in the text/);
+	assert.deepEqual(read({}).sources(), [PAPER]);
+	assert.deepEqual(read({ mode: "answer" }).sources(), []);
+	assert.deepEqual(read({ responseId: "../page1" }).sources(), []);
+});
+
 test("a claim that something is not disclosed needs two searches that were run", () => {
 	const log = join(mkdtempSync(join(tmpdir(), "searches-")), "log.jsonl");
 	assert.equal(searchedTerms(log).size, 0);
@@ -126,6 +158,7 @@ test("a claim that something is not disclosed needs two searches that were run",
 	assert.equal(absent(`${claim} (not found; searched for "ecommerce").`).length, 1);
 	assert.deepEqual(absent(`${claim} (not found; searched for "ecommerce", "digital sales").`)[0]?.notSearched, ["digital sales"]);
 	assert.equal(absent(`${claim} (not found; searched the 10-K for "eCommerce" and "online sales").`).length, 0);
+	assert.equal(absent(`${claim} (not found; searched for "eCommerce net sales", "online sales").`).length, 0);
 	for (const text of ["Walmart: NOT APPLICABLE as a subscription model.", "The company does not report membership fees.", "No official dollar figure is disclosed for either company."]) assert.equal(absent(text).length, 1, text);
 	for (const text of ["The gain is not statistically significant.", "Margins are derived by us and not stated by the company.", "The authors report no gain."]) assert.equal(absent(text).length, 0, text);
 });

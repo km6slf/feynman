@@ -34,25 +34,31 @@ export function passages(page: string, terms: string[], maxChars = MAX_CHARS): {
 	return { text: read.filter((_, index) => kept.has(index)).map((passage) => `…${passage}…`).join("\n\n"), shown: kept.size, total: read.length };
 }
 
+const cacheFolder = (): string => resolve(process.env.PI_WEB_ACCESS_CACHE_ROOT || getAgentDir(), "web-search-cache");
+
+/** The complete pages behind a fetch. The tool shows the agent only parts of a long one. */
+export function storedPages(id: string | undefined, cacheDir = cacheFolder()): { url: string; title?: string; content: string }[] {
+	if (!id || !/^[\w-]+$/.test(id)) return [];
+	try {
+		return arrayValue(recordValue(JSON.parse(readFileSync(resolve(cacheDir, `${id}.json`), "utf8"))).urls).map(recordValue).flatMap(({ url, title, content, error }) =>
+			typeof url === "string" && typeof content === "string" && !error ? [{ url, title: stringValue(title), content }] : []);
+	} catch {
+		return [];
+	}
+}
+
 /**
  * A search for a common word in a long page returns the word without the text around it. This gives
  * the passages instead, from the page that pi-web-access stored, or undefined when nothing is missing.
  */
-export function missingPassages(event: { toolName: string; input: Record<string, unknown>; content: { type: string; text?: string }[]; details?: unknown }, cacheDir = resolve(process.env.PI_WEB_ACCESS_CACHE_ROOT || getAgentDir(), "web-search-cache")): string | undefined {
+export function missingPassages(event: { toolName: string; input: Record<string, unknown>; content: { type: string; text?: string }[]; details?: unknown }, cacheDir = cacheFolder()): string | undefined {
 	const { input } = event, details = recordValue(event.details), matches = Number(details.matchCount ?? 0);
 	const terms = (Array.isArray(input.findText) ? input.findText : [input.findText]).filter((term): term is string => typeof term === "string");
 	const length = event.content.reduce((sum, part) => sum + (part.text?.length ?? 0), 0);
 	const id = stringValue(input.responseId), url = stringValue(details.url);
-	if (event.toolName !== "get_search_content" || !terms.length || input.findMode === "fuzzy" || !id || !/^[\w-]+$/.test(id) || !url || matches < 6 || length > matches * 200) return undefined;
-	try {
-		const stored = recordValue(JSON.parse(readFileSync(resolve(cacheDir, `${id}.json`), "utf8")));
-		const page = arrayValue(stored.urls).map(recordValue).find((entry) => entry.url === url)?.content;
-		if (typeof page !== "string") return undefined;
-		const { text, shown, total } = passages(page, terms);
-		return shown ? `Passages with their surrounding text (${shown} of ${total}${shown < total ? "; those with the most figures" : ""}):\n\n${text}` : undefined;
-	} catch {
-		return undefined;
-	}
+	if (event.toolName !== "get_search_content" || !terms.length || input.findMode === "fuzzy" || !id || !url || matches < 6 || length > matches * 200) return undefined;
+	const { text, shown, total } = passages(storedPages(id, cacheDir).find((page) => page.url === url)?.content ?? "", terms);
+	return shown ? `Passages with their surrounding text (${shown} of ${total}${shown < total ? "; those with the most figures" : ""}):\n\n${text}` : undefined;
 }
 
 type SearchEvent = Parameters<typeof missingPassages>[0];
