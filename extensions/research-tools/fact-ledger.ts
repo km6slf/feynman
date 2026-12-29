@@ -10,6 +10,7 @@ import { amount, type Calculation, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, statesDate } from "./periods.js";
+import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
@@ -135,8 +136,10 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 		text_sha256: createHash("sha256").update(entry.text).digest("hex"), checked_at: new Date().toISOString(),
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
+	const measures = measuresOf(quote);
 	const notes = [
 		...(period.note ? [period.note] : []),
+		...(measures ? [`${measures.first}% is of ${measures.of} and ${measures.second}% is of ${measures.and}. Keep the two apart in the text.`] : []),
 		...(columns.length ? [`Columns in this table: ${showColumns(columns)}. Check that the claim gives each figure its own period and label.`] : []),
 		...(minor.length ? [`The quote does not contain ${minor.join(", ")} from the claim. Check that the source supports it.`] : []),
 	];
@@ -181,11 +184,11 @@ const ABSENCE = /\b(?:not|never)(?:\s+[\w-]+){0,2}\s+(?:disclosed|reported|publi
 const SOURCE_LACKS = /\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:disclose|report|publish|state|break out)\b/i;
 const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["”](?:\s*(?:,|and|or)\s*)*)+)/i;
 
-type Problem = { columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+type Problem = { names?: string[]; conflicts?: string[]; columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
-	const claimsOfAbsence: Problem[] = [], swapped: Problem[] = [];
+	const claimsOfAbsence: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -205,6 +208,9 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
+			for (const { names, ids } of foreignSubjects(sentence, facts, ledgerText)) wrongSubjects.push({ ...row, ids, names });
+			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values())];
+			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
 			const columns = ids.flatMap((id) => facts.get(id)?.columns ?? []), labels = swappedLabels(sentence, columns);
@@ -241,7 +247,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
-	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length };
+	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length + wrongSubjects.length + wrongMeanings.length };
 }
 
 function link(source: string): string {
@@ -451,7 +457,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
-				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\nRun the reviewer agent with the task text of your workflow, word for word, and add this list to it. Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
+				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
 				...(params.output ? { written: ok && !held ? written : `Nothing was written. ${held ? "Complete the review first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
@@ -459,6 +465,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
 					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Write the facts and the formula inside the label, with the figures as the facts state them: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats that formula, with + − × ÷ and brackets. Only for what these cannot express, write (our calculation, not repeated by code: <formula>).",
 					"swappedLabels: the sentence calls a figure adjusted that stands in a reported column, or the reverse. `columns` gives the heading of each figure in the source table. Correct the label here and wherever the figure is repeated.",
+					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is.",
+					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, or two measures under one name. Correct the words, or describe each pair on its own.",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),

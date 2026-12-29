@@ -1,0 +1,80 @@
+import type { Column } from "./table-columns.js";
+
+/** Checks of what a sentence says about its figures, for mistakes that follow a fixed pattern. */
+type Cited = { claim: string; quote: string; title?: string; context?: string; source: string; columns?: Column[] };
+
+const TAGS = /\[[^\]]*\bF[0-9a-f]{6}[^\]]*\]/g;
+const plain = (text: string) => text.toLowerCase().replace(/[’`]/g, "'").replace(/[*_]/g, "");
+const NAME = /\b[A-Z][\w&'’-]*(?:\s+(?:[A-Z][\w&'’-]*|U\.S\.))+/g;
+/** Capitalised words that name a period or a document, not a subject. */
+const NOT_A_SUBJECT = /^(?:Q[1-4]|FY\s?\d*|Annual|Report|Release|Form|Item|Section|Table|Figure|Appendix|Fiscal|Year|Quarter|January|February|March|April|May|June|July|August|September|October|November|December|The|In|Both|For|At|On|And|Its|This|These|Total|Net|Operating|Sales|Income|Revenue)$/i;
+
+function subjectsIn(text: string): string[] {
+	return (text.replace(TAGS, " ").match(NAME) ?? []).flatMap((name) => {
+		const words = name.split(/\s+/);
+		return words.slice(1).map((word, index) => [words[index]!, word]).filter((pair) => !pair.some((word) => NOT_A_SUBJECT.test(word) || /\d|&/.test(word))).map((pair) => pair.join(" "));
+	});
+}
+
+/**
+ * Names that a passage gives to its figures although no fact it cites mentions them, such as "Sam's Club"
+ * for a figure of the whole company. Only names that the ledger uses elsewhere count.
+ */
+export function foreignSubjects(sentence: string, facts: Map<string, Cited>, ledgerText: string): { names: string[]; ids: string[] }[] {
+	const row = /^\s*\|/.test(sentence), cells = row ? sentence.split("|").slice(1, -1) : [], passages: string[] = [];
+	if (row) passages.push(...cells.slice(1).map((cell) => `${cells[0]} : ${cell}`));
+	else {
+		let from = 0;
+		for (const tag of sentence.matchAll(TAGS)) { passages.push(sentence.slice(from, tag.index! + tag[0].length)); from = tag.index! + tag[0].length; }
+	}
+	return passages.flatMap((passage) => {
+		const ids = [...new Set(passage.match(/\bF[0-9a-f]{6}\b/g) ?? [])].filter((id) => facts.has(id));
+		if (!ids.length || !/\d/.test(passage.replace(TAGS, "").replace(/\b(?:FY\s?|20)\d\d(?:\d\d)?\b/g, ""))) return [];
+		const known = plain(ids.map((id) => { const fact = facts.get(id)!; return [fact.claim, fact.quote, fact.title, fact.context, fact.source, ...(fact.columns ?? []).map(({ heading }) => heading)].join(" "); }).join(" "));
+		const names = [...new Set(subjectsIn(passage))].filter((name) => ledgerText.includes(plain(name)) && !known.includes(plain(name)));
+		return names.length ? [{ names, ids }] : [];
+	});
+}
+
+export const textOfLedger = (facts: Map<string, Cited>): string => plain([...facts.values()].map(({ claim, quote }) => `${claim} ${quote}`).join(" "));
+
+// "Improved" is left out: a lower error rate is an improvement.
+const UP = "accelerat(?:ed|es|ing)|ros(?:e)|ris(?:es|ing)|increas(?:ed|es|ing)|climb(?:ed|s|ing)|grew|widen(?:ed|s|ing)|expand(?:ed|s|ing)|ticked up|edged up";
+const DOWN = "slow(?:ed|s|ing)|decelerat(?:ed|es|ing)|declin(?:ed|es|ing)|fell|fall(?:s|ing)|decreas(?:ed|es|ing)|slipp(?:ed|ing)|slips|dropp(?:ed|ing)|drops|shr(?:ank|inks|inking)|narrow(?:ed|s|ing)|ticked down|edged down";
+const PAIR = /([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)\s?(%|pp|[BMK]\b|billion|million)?\s*(?:→|->|⟶)\s*([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)/g;
+
+/** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
+export function wrongDirections(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
+	const value = (sign: string, digits: string) => Number(digits.replace(/,/g, "")) * (/[−-]/.test(sign) ? -1 : 1);
+	return [...text.matchAll(PAIR)].flatMap((pair) => {
+		const word = words.filter((item) => item.index! < pair.index!).at(-1);
+		if (!word || /^\s*\|/.test(text)) return [];
+		// Work that "accelerated" from 10 to 2 hours took less time. Only a rate rises with its speed.
+		if (/^(?:accel|decel|slow)/i.test(word[0]) && pair[3] !== "%") return [];
+		const change = value(pair[4]!, pair[5]!) - value(pair[1]!, pair[2]!);
+		return (word[1] && change < 0) || (word[2] && change > 0) ? [`"${word[0]}" with ${pair[0].trim()}`] : [];
+	});
+}
+
+const SHARED = /(\d+(?:\.\d+)?)\s?% and (\d+(?:\.\d+)?)\s?% of (?:our |its |their |the |total |consolidated )*([a-z][a-z ]{2,30}?) and ([a-z][a-z ]{2,30}?)(?=\s+(?:in|for|during|respectively)\b|\s*(?:$|[,.;]))/i;
+const lastWord = (text: string) => text.trim().split(/\s+/).at(-1)!.toLowerCase();
+
+/** "86% and 83% of net sales and operating income" gives each figure its own measure. */
+export function measuresOf(quote: string): { first: string; second: string; of: string; and: string } | undefined {
+	const match = SHARED.exec(quote.replace(/\s+/g, " "));
+	return match ? { first: match[1]!, second: match[2]!, of: match[3]!.trim(), and: match[4]!.trim() } : undefined;
+}
+
+/** A sentence that uses both figures but names one of the two measures. */
+export function mixedMeasures(sentence: string, facts: Iterable<Cited>): string[] {
+	const text = sentence.replace(TAGS, ""), found = new Set<string>();
+	const has = (figure: string) => new RegExp(`(?<![\\d.])${figure.replace(".", "\\.")}(?![\\d]|\\.\\d)\\s?(?:%|[–/-]\\s?~?\\d+(?:\\.\\d+)?\\s?%)`).test(text);
+	for (const { quote } of facts) {
+		const pair = measuresOf(quote);
+		if (!pair || pair.first === pair.second || !has(pair.first) || !has(pair.second)) continue;
+		const names = [pair.of, pair.and].map((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(text));
+		if (names[0] !== names[1]) found.add(`${pair.first}% is of ${pair.of}, ${pair.second}% is of ${pair.and}`);
+	}
+	return [...found];
+}

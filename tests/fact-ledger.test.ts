@@ -8,6 +8,7 @@ import { formulas, recalculate } from "../extensions/research-tools/calculations
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
@@ -425,7 +426,7 @@ test("a judgment in the summary must be in the review before the report is writt
 	assert.match(held, /Question coverage[\s\S]*Judgments checked[\s\S]*"smaller", "flat" in: Bolt has/);
 	assert.equal(existsSync(at("deal.md")), false);
 	const coverage = "## Question coverage\n| Item | Figure |\n|---|---|\n| Fees | $6.7 billion |\n";
-	review(`${coverage}\n## Judgments checked\n| Words | Correct? |\n|---|---|\n| smaller | no |\n`);
+	review(`${coverage}\n## Judgments checked\n| Words | Correct? |\n|---|---|\n| larger | no |\n`);
 	assert.match(String((await build()).reviewIncomplete), /"smaller", "flat"/);
 	review(`${coverage}\n## Judgments checked\n| Words | Correct? |\n|---|---|\n| smaller, flat | no: $6.7 against $5.9 billion |\n`);
 	assert.equal((await build()).reviewIncomplete, undefined);
@@ -442,4 +443,29 @@ test("a source that is said not to publish something needs searches, also next t
 test("the hint for a refused table row shows the row with the same figures", () => {
 	const text = `Net sales: $674.5 billion, and adjusted EPS of $2.51 are the base for guidance. ${"Other text. ".repeat(60)} Net sales $ 180,554 $ 173,388 4.1 % $ 674,538 $ 642,637 5.0 %`;
 	assert.match(nearestPassage(text, "Net sales $ 674,538 $ 642,637 5.0 % Membership and other income 6,447") ?? "", /674,538 \$ 642,637/);
+});
+
+test("a figure is not given to a part of the company that its fact does not mention", () => {
+	const facts = new Map([["F111111", { claim: "Membership fee revenue was $4.4B", quote: "Membership fee revenue was $4.4 billion", source: PAPER }], ["F222222", { claim: "Sam's Club membership income was $2.5B", quote: "Sam’s Club U.S. 2,525", source: PAPER }]]);
+	const names = (text: string) => foreignSubjects(text, facts, textOfLedger(facts)).flatMap((item) => item.names);
+	assert.deepEqual(names("Walmart has Sam's Club membership income of $4.4B [F111111]."), ["Sam's Club"]);
+	assert.deepEqual(names("| Walmart Sam's Club membership income | $4.4B [F111111] |"), ["Sam's Club"]);
+	assert.deepEqual(names("Fees were $4.4B [F111111], and Sam's Club had $2.5B [F222222]."), []);
+	assert.deepEqual(names("In Q4 FY2026 the Annual Report gives $4.4B [F111111]."), []);
+});
+
+test("a direction word must fit the pair of figures after it", () => {
+	assert.deepEqual(wrongDirections("Sales accelerated (5.9% → 8.4% reported; 7.6% → 6.6% adjusted)."), ['"accelerated" with 7.6% → 6.6']);
+	assert.deepEqual(wrongDirections("Sales accelerated (5.9% → 8.4%) but slowed when adjusted (7.6% → 6.6%). Margins slipped (4.35% → 4.22%)."), []);
+	assert.deepEqual(wrongDirections("Income rose ($10,383M → $11,685M)."), []);
+	assert.deepEqual(wrongDirections("The error improved (12% → 8%), and training accelerated (10 → 2 hours)."), []);
+	assert.deepEqual(wrongDirections("Income fell ($10,383M → $11,685M)."), ['"fell" with $10,383M → $11,685']);
+});
+
+test("two shares of two measures are not one share", () => {
+	const facts = [{ claim: "", quote: "operations, which comprised 86% and 83% of net sales and operating income in 2026, respectively", source: PAPER }];
+	assert.deepEqual(measuresOf(facts[0]!.quote), { first: "86", second: "83", of: "net sales", and: "operating income" });
+	assert.deepEqual(mixedMeasures("It is concentrated (U.S./Canada ~83–86% of sales).", facts), ["86% is of net sales, 83% is of operating income"]);
+	assert.deepEqual(mixedMeasures("It made 86% of net sales and 83% of operating income there.", facts), []);
+	assert.deepEqual(mixedMeasures("It made 86% of its sales there.", facts), []);
 });

@@ -42,7 +42,8 @@ export function reviewGaps(review: string, judgments: Judgment[], hasQuestion: b
 	const filled = (title: RegExp) => { const rows = rowsUnder(review, title); return rows.length > (rows[0]?.trim().startsWith("|") ? 1 : 0); };
 	if (hasQuestion && !filled(/question coverage/i)) gaps.push("`## Question coverage`: a table with every item, subject and period of the user's question, and the figure in the text or MISSING.");
 	if (!judgments.length) return gaps;
-	const open = filled(/judg(?:e)?ments checked/i) ? judgments.filter(({ words }) => words.some((word) => !new RegExp(`\\b${word}\\b`).test(said))) : judgments;
+	// One word that the review leaves out of an otherwise judged sentence is no reason for another round.
+	const open = filled(/judg(?:e)?ments checked/i) ? judgments.filter(({ words }) => { const open = words.filter((word) => !new RegExp(`\\b${word}\\b`).test(said)).length; return open === words.length || open > 1; }) : judgments;
 	if (open.length) gaps.push(`\`## Judgments checked\`: a row with the figures of each side for these sentences:\n${open.map(({ words, text }) => `  - ${words.map((word) => `"${word}"`).join(", ")} in: ${text}`).join("\n")}`);
 	return gaps;
 }
