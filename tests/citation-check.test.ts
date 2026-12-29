@@ -56,6 +56,7 @@ test("shortened titles are reported with the official title", async () => {
 		[7, "arXiv:2505.24864", TITLES["2505.24864"]],
 		[8, "arXiv:2504.13837", TITLES["2504.13837"]],
 	]);
+	assert.equal(result.titleProblems.some((row) => "possiblyDifferentPaper" in row), false);
 	assert.deepEqual(result.missingUrl.map((row) => row.entry), ["5. Microsoft report — resolved via fetch"]);
 	assert.deepEqual(result.notFound.map((row) => row.id), ["arXiv:2501.99999"]);
 });

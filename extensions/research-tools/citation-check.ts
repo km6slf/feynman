@@ -60,11 +60,14 @@ export function parseSourceEntries(markdown: string): SourceEntry[] {
 	});
 }
 
-/** Share of the official title's distinct words that the entry contains. */
-function titleOverlap(entry: string, title: string): number {
-	const wanted = new Set(words(title));
-	const have = new Set(words(entry));
-	return [...wanted].filter((word) => have.has(word)).length / Math.max(1, wanted.size);
+/**
+ * A shortened title still uses the official title's words or names its authors. An entry whose own
+ * words are mostly missing from the record probably cites another paper, or an invented one.
+ */
+function looksLikeAnotherPaper(entry: string, record: SourceRecord): boolean {
+	const cited = new Set(words(entry.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^(?:arxiv|with|from|that|this|their|large|language|models?)$/.test(word)));
+	const known = new Set(words([record.title, ...record.authors].join(" ")));
+	return [...cited].filter((word) => known.has(word)).length < cited.size * 0.25;
 }
 
 type UrlState = "live" | "dead" | "not_opened";
@@ -187,7 +190,7 @@ export async function checkCitations(markdown: string, baseline?: string): Promi
 		if (record === "not_found") notFound.push(row);
 		else if (!record || record === "lookup_failed") notChecked.push(row);
 		else if (hasFullTitle(entry.text, record.title)) matched += 1;
-		else titleProblems.push({ ...row, ...(titleOverlap(entry.text, record.title) < 0.5 ? { possiblyDifferentPaper: true } : {}), officialTitle: record.title, officialAuthors: record.authors, officialYear: record.year });
+		else titleProblems.push({ ...row, ...(looksLikeAnotherPaper(entry.text, record) ? { possiblyDifferentPaper: true } : {}), officialTitle: record.title, officialAuthors: record.authors, officialYear: record.year });
 	}
 	const missingUrl = entries.filter((entry) => !entry.hasUrl).map(({ line, text }) => ({ line, entry: text }));
 	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
