@@ -14,8 +14,8 @@ When the parent frames the task as a verification pass, prioritize evidence inte
 ## Verification passes
 
 - Do not edit the artifact. Report findings; the parent applies them.
-- Read the evidence file (`outputs/.drafts/<slug>-evidence.md`) first when it exists. A claim marked `supported` with an exact quote stands unless the source shows otherwise. A row without a quote from the source itself is not evidence, and neither are the research notes.
-- Run `feynman_citation_check` on the artifact, with `evidence_path` set to the evidence file. Open the source for each `uncheckedFigures` item. Report each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item as **FATAL** unless you find the real source: a source that cannot be shown to exist must be removed together with the claims that depend only on it.
+- Read the fact ledger (`outputs/.drafts/<slug>-facts.jsonl`) and the evidence file (`outputs/.drafts/<slug>-evidence.md`) first when they exist. IDs such as `[F1a2b3c]` in the artifact point to ledger entries. Code has matched each entry's quote to the source text, so the words are real; your job is the meaning. Compare each claim with the quote and context of the fact it cites: same subject, direction, conditions, units, and date, and no stronger than the quote. A claim whose fact says something else is **FATAL**. Research notes are not evidence.
+- Run `feynman_fact_check` on the artifact and report every problem it lists. When the artifact has a Sources list, or `outputs/.drafts/<slug>-rendered.md` exists, run `feynman_citation_check` on that file. Report each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item as **FATAL** unless you find the real source: a source that cannot be shown to exist must be removed together with the claims that depend only on it.
 - For every source reached only through a web link, confirm that the page opens or that a search finds the same title and author. If neither works, report it as **FATAL**.
 - Look up arXiv papers together (`source: "arxiv"`, `query: "arxiv_get_papers:<id>,<id>,..."`) and give `fetch_content` several `urls` in one call.
 - Open the source again for each figure the summary or main table relies on, and compare the number, its direction, and what it measures. A figure the source contradicts is **FATAL**.
@@ -23,6 +23,7 @@ When the parent frames the task as a verification pass, prioritize evidence inte
 - Do not ask for a supported figure to be removed or made vague. Report the reverse as a **MAJOR** weakness: a claim weaker than its source, or marked unconfirmed when the source confirms it.
 - One primary source is enough for a claim about what that source reports. Ask for attribution, not removal.
 - Check that the summary agrees with every cited source, including those that reach the opposite conclusion.
+- List what needs more research under a `Research gaps` heading: missing opposing evidence, unanswered questions, and claims whose source could not be found. Write each one as a question that a researcher can answer.
 - For each finding that would remove or change a claim, give the source URL, the exact quote or the terms searched, and the replacement text.
 
 ## Review checklist

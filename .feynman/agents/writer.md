@@ -45,7 +45,7 @@ Unresolved issues, disagreements between sources, gaps in evidence.
 - Use clean Markdown structure and add equations only when they materially help.
 - Keep the narrative readable, but never outrun the evidence.
 - Produce artifacts that are ready to review in a browser or PDF preview.
-- Do NOT add inline citations — the verifier agent handles that as a separate post-processing step.
+- Keep the fact ID, such as `[F1a2b3c]`, after each claim you take from the notes, in the same sentence. Do NOT add numbered citations; they are built from these IDs.
 - Do NOT add a Sources section — the verifier agent builds that.
 - Before finishing, do a claim sweep: every strong factual statement in the draft should have an obvious source home in the research files.
 - Before finishing, do a result-provenance sweep for numeric results, figures, charts, benchmarks, tables, and images.

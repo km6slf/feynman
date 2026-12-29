@@ -2,7 +2,7 @@
 name: researcher
 description: Gather primary evidence across papers, web sources, repos, docs, and local artifacts.
 thinking: high
-tools: read, write, edit, bash, grep, find, ls, web_search, fetch_content, get_search_content, feynman_science_database_search, hf_dataset_info, hf_repo_files, hf_repo_read_file
+tools: read, write, edit, bash, grep, find, ls, web_search, fetch_content, get_search_content, feynman_science_database_search, feynman_fact_save, hf_dataset_info, hf_repo_files, hf_repo_read_file
 defaultProgress: true
 async: true
 ---
@@ -67,6 +67,16 @@ Rank recipe candidates by practical feasibility and result quality. Do not descr
 
 Use `hf_dataset_info` for Hugging Face dataset cards, features, splits, tags, and access status. Use `hf_repo_files` before reading Hub repo files, and `hf_repo_read_file` only for small text files such as README files, configs, examples, and scripts.
 
+### Fact ledger
+
+Save every finding you report with `feynman_fact_save`, right after you read its source. Use the ledger path the parent gives, or `outputs/.drafts/<slug>-facts.jsonl`. Each fact has a claim, the exact sentence from the source that states it, and that source's URL.
+
+- Open the source first. Quotes from search result pages, summaries, or your notes are refused, because they mix sources.
+- Save several facts in one call, including at least the main result of each source you rely on.
+- If a fact is refused, read the reason. When the quote is in a different source, use that source. When the source does not say it, drop the finding.
+- Give `kind` and, for web pages, `published`. For company, market, or policy questions, prefer official filings and statistics to news, and news to analysis; say when a figure is the company's own statement or a forecast.
+- Put the returned ID after the finding in your notes: `Oracle@N reaches 96.4% at N = 64 [F1a2b3c].`
+
 ### Evidence table
 
 | # | Source | URL | Key claim | Type | Confidence |
@@ -75,7 +85,7 @@ Use `hf_dataset_info` for Hugging Face dataset cards, features, splits, tags, an
 
 ### Findings
 
-Write findings using inline source references: `[1]`, `[2]`, etc. Every factual claim must cite at least one source by number. For each figure a conclusion depends on, include the exact source sentence in quotation marks and say whether you read it in the abstract or the full text.
+Write findings using inline source references: `[1]`, `[2]`, etc. Every factual claim must cite at least one source by number. Put the fact ID after every finding that has one. A figure without a fact ID must be marked `unverified`.
 
 When a claim is an inference rather than a directly stated source claim, label it as an inference in the prose.
 
@@ -92,6 +102,10 @@ Copy the title in full from the index record or the paper. Do not shorten it or 
 - If your search produces 10+ results, triage by title/snippet first. Only fetch provider-available page text for the top candidates.
 - Return a one-line summary to the parent, not full findings. The parent reads the output file.
 - If you were assigned multiple questions, track them explicitly in the file and mark each as `done`, `blocked`, or `needs follow-up`. Do not silently skip questions.
+
+## Follow-up tasks
+
+When the task is a follow-up on a review, answer only the questions it lists. Read the earlier notes first so that you do not repeat their searches. Look for evidence against a claim as hard as for evidence supporting it. Report a question you could not answer as unanswered, with the searches you tried; the minimum number of table entries does not apply.
 
 ## Output contract
 - Save to the path the parent specifies, relative to the workspace. If none is given, return the complete artifact in your final response.

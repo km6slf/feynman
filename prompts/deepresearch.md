@@ -13,8 +13,10 @@ Derive a short slug from the topic: lowercase, hyphenated, no filler words, at m
 Every run must leave these files on disk:
 - `outputs/.plans/<slug>.md`
 - `outputs/.drafts/<slug>-draft.md`
+- `outputs/.drafts/<slug>-facts.jsonl`
 - `outputs/.drafts/<slug>-cited.md`
 - `outputs/<slug>.md` or `papers/<slug>.md`
+- `outputs/<slug>.evidence.md` or `papers/<slug>.evidence.md`
 - `outputs/<slug>.provenance.md` or `papers/<slug>.provenance.md`
 
 Do not create placeholder drafts, final outputs, or provenance files before their stage. If any capability fails, continue in degraded mode and still write a blocked or partial final output and provenance sidecar. Never end with chat-only output or with only an explanation in chat. Use `Verification: BLOCKED` when verification could not be completed.
@@ -57,6 +59,7 @@ If direct search was chosen:
 - Use multiple search terms/angles before drafting. Minimum: 3 distinct queries for direct-mode research, covering definition/history, mechanism/formula, and current usage/comparison when relevant.
 - Record the exact search terms used in `outputs/.drafts/<slug>-research-direct.md`.
 - Write notes to `outputs/.drafts/<slug>-research-direct.md`.
+- Save each finding with `feynman_fact_save` to `outputs/.drafts/<slug>-facts.jsonl` right after you read its source.
 - Continue to synthesis.
 
 If subagents were chosen:
@@ -72,8 +75,8 @@ Example shape: `outputs/.plans/<slug>-workflow.js` contains
 
 ```js
 return await runs.all([
-  { key: "web", agent: "researcher", task: "Read outputs/.plans/<slug>-T1.md and write outputs/.drafts/<slug>-research-web.md." },
-  { key: "papers", agent: "researcher", task: "Read outputs/.plans/<slug>-T2.md and write outputs/.drafts/<slug>-research-papers.md." },
+  { key: "web", agent: "researcher", task: "Read outputs/.plans/<slug>-T1.md and write outputs/.drafts/<slug>-research-web.md. Save facts to outputs/.drafts/<slug>-facts.jsonl." },
+  { key: "papers", agent: "researcher", task: "Read outputs/.plans/<slug>-T2.md and write outputs/.drafts/<slug>-research-papers.md. Save facts to outputs/.drafts/<slug>-facts.jsonl." },
 ]);
 ```
 
@@ -89,7 +92,7 @@ Continue independent work after launch, then consume completion results before s
 
 Write the report yourself. Do not delegate synthesis.
 
-Save to `outputs/.drafts/<slug>-draft.md`.
+Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger.
 
 Include:
 - Executive summary
@@ -102,7 +105,7 @@ Before citation, sweep the draft:
 - Every critical claim, number, figure, table, or benchmark must map to a source URL, research note, raw artifact path, or command/script output.
 - Remove a claim when its source contradicts it, its full text does not contain it, or the source cannot be shown to exist. A detail that is only missing from the abstract is not grounds for removal; if a real source's full text cannot be opened, mark the claim as not checked.
 - Keep supported figures exact.
-- Give each paper in Sources its full official title and URL.
+- Run `feynman_fact_check` on the draft and fix what it lists.
 - Do not change the draft file after this step; delivery compares against it.
 - Mark inferences as inferences.
 
@@ -111,7 +114,7 @@ Before citation, sweep the draft:
 If direct search/no researcher subagents was chosen:
 - Do citation yourself.
 - Verify reachable HTML/doc URLs with available fetch/search tools.
-- Copy or rewrite `outputs/.drafts/<slug>-draft.md` to `outputs/.drafts/<slug>-cited.md` with inline citations and a Sources section.
+- Save a fact for each figure and main claim that has none, then write `outputs/.drafts/<slug>-cited.md` with a fact ID after each claim.
 - Do not spawn the `verifier` subagent for simple direct-search runs.
 
 If researcher subagents were used, run the `verifier` agent after the draft exists. This step is mandatory and must complete before any reviewer runs. Do not run the `verifier` and `reviewer` in the same parallel `subagent` call.
@@ -122,7 +125,7 @@ Use this shape:
 {
   "agent": "verifier",
   "async": true,
-  "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and evidence_path outputs/.drafts/<slug>-evidence.md, and fix what it reports.",
+  "task": "Check every claim in outputs/.drafts/<slug>-draft.md against its source. The fact ledger is outputs/.drafts/<slug>-facts.jsonl; the research files outputs/.drafts/<slug>-research-*.md show where to look and are not evidence. Save a fact for each figure and main claim that has none. Remove a claim only under your removal rules, and list it in outputs/.drafts/<slug>-evidence.md. Write the complete document, with a fact ID after each claim, to outputs/.drafts/<slug>-cited.md, then run feynman_fact_check and feynman_citation_check as your instructions describe, and fix what they report.",
   "output": "outputs/.drafts/<slug>-cited.md"
 }
 ```
@@ -145,12 +148,26 @@ Use this shape:
 {
   "agent": "reviewer",
   "async": true,
-  "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+  "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read the fact ledger outputs/.drafts/<slug>-facts.jsonl and outputs/.drafts/<slug>-evidence.md first. Compare each claim with the quote and context of the fact it cites. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker or stronger than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
   "output": "outputs/.drafts/<slug>-verification.md"
 }
 ```
 
-Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
+Consume the review completion result and locate its returned output before proceeding.
+
+If the report lists research gaps, or a claim is about to be removed because no source was found, send one follow-up `researcher` before you change the text:
+
+```json
+{
+  "agent": "researcher",
+  "task": "Follow-up on outputs/.drafts/<slug>-verification.md: answer each question under Research gaps, and look for a source for each claim marked absent or not checked in outputs/.drafts/<slug>-evidence.md. Read outputs/.drafts/<slug>-research-*.md first for what was already searched. Save facts to outputs/.drafts/<slug>-facts.jsonl. Write what you found, and what you could not find with the searches you tried, to outputs/.drafts/<slug>-research-followup.md.",
+  "output": "outputs/.drafts/<slug>-research-followup.md"
+}
+```
+
+Wait for it, then use the new facts: correct citations, add missing opposing evidence, and remove only what it also could not find. Run one follow-up round at most; list the gaps that remain in Open Questions.
+
+Reject a finding that removes or weakens a claim with a saved fact, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
 
 When applying reviewer fixes, do not issue one giant `edit` tool call with many replacements. Use small localized edits only for 1-3 simple corrections. For section rewrites, table rewrites, or more than 3 substantive fixes, read the cited draft and write a corrected full file to `outputs/.drafts/<slug>-revised.md` instead.
 
@@ -158,17 +175,25 @@ The final candidate is `outputs/.drafts/<slug>-revised.md` if it exists; otherwi
 
 ## Step 7: Deliver
 
-Copy the final candidate to:
+Build the final file from the final candidate:
 - `papers/<slug>.md` for paper-style drafts
 - `outputs/<slug>.md` for everything else
 
-Then run `feynman_citation_check` on the final file against the draft:
+Do not copy it by hand: run `feynman_fact_check` to write it:
+
+```json
+{ "path": "<final candidate>", "ledger": "outputs/.drafts/<slug>-facts.jsonl", "output": "outputs/<slug>.md" }
+```
+
+It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". Do not write the finished report yourself to get around the check.
+
+Then run `feynman_citation_check` on the finished report against the draft:
 
 ```json
 { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
 ```
 
-Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. When an evidence file exists, pass it as `evidence_path` and check each `uncheckedFigures` item against its source. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
+Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Make corrections in the final candidate and build the report again. Use the `papers/` path for paper-style drafts.
 
 Write provenance next to it as `<slug>.provenance.md`:
 
@@ -181,6 +206,7 @@ Write provenance next to it as `<slug>.provenance.md`:
 - **Sources accepted:** [count and/or list]
 - **Sources rejected:** [dead, unverifiable, or removed]
 - **Verification:** [PASS / PASS WITH NOTES / BLOCKED]
+- **Claims labelled as not checked:** [none, or each claim]
 - **Figures dropped since the draft:** [none, or each figure with its reason]
 - **Plan:** outputs/.plans/<slug>.md
 - **Research files:** [files used]

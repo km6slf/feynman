@@ -66,7 +66,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 		if (others.length) return { problem: `This quote is not in ${source}. It is in: ${others.join("; ")}. If that is the source you mean, save the fact again with it.` };
 		return { problem: opened.length
 			? "The quote is not in the text read from this source so far. Copy the sentence exactly, or find it with get_search_content and findText. If the source does not say it, do not save it."
-			: "No text from this source has been read in this session. Open it with fetch_content (one url per call) or look up its record, then save the fact. Search result pages, summaries and research notes do not count." };
+			: "No text from this source has been read in this session. Open it with fetch_content (then get_search_content if you fetched several urls), or look up its record, and save the fact again. Search result pages, summaries and research notes do not count." };
 	}
 	const known = quantities(quote), stated = quantities(claim);
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);

@@ -170,6 +170,16 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 
 export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	const texts = new SourceTexts();
+	// A resumed session keeps what it read before, so rebuild the texts from its history.
+	pi.on("session_start", (_event, ctx) => {
+		const inputs = new Map<string, Record<string, unknown>>();
+		for (const entry of ctx.sessionManager.getBranch()) {
+			if (entry.type !== "message") continue;
+			const { message } = entry;
+			if (message.role === "assistant") for (const part of message.content) if (part.type === "toolCall") inputs.set(part.id, part.arguments);
+			if (message.role === "toolResult") captureSourceText(texts, { toolName: message.toolName, input: inputs.get(message.toolCallId) ?? {}, content: message.content, details: message.details, isError: message.isError }, ctx.cwd);
+		}
+	});
 	pi.on("tool_result", (event, ctx) => {
 		captureSourceText(texts, event as unknown as ToolResult, ctx.cwd);
 		return undefined;

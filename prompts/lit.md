@@ -17,17 +17,17 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
 
      ```js
      return await runs.all([
-       { key: "foundations", agent: "researcher", task: "Read outputs/.plans/<slug>.md and write outputs/.drafts/<slug>-research-foundations.md." },
-       { key: "recent", agent: "researcher", task: "Read outputs/.plans/<slug>.md and write outputs/.drafts/<slug>-research-recent.md." },
+       { key: "foundations", agent: "researcher", task: "Read outputs/.plans/<slug>.md and write outputs/.drafts/<slug>-research-foundations.md. Save facts to outputs/.drafts/<slug>-facts.jsonl." },
+       { key: "recent", agent: "researcher", task: "Read outputs/.plans/<slug>.md and write outputs/.drafts/<slug>-research-recent.md. Save facts to outputs/.drafts/<slug>-facts.jsonl." },
      ]);
      ```
-3. **Synthesize** — Separate consensus, disagreements, and open questions. For publication-corpus reviews, also identify 3-5 research trajectories and the 3-5 papers that most changed the corpus direction; rank them by contrastive originality, methodology strength, and relationship to prior art rather than by author prestige alone. When useful, propose concrete next experiments or follow-up reading. Use Mermaid diagrams for taxonomies, method pipelines, or lab trajectory maps when the structure is source-supported and changes the reader's research decision. Keep the output to research evidence, source coverage, and next research decisions; do not create non-research operational artifacts from a literature review run. Save the draft to `outputs/.drafts/<slug>-draft.md`, with a numbered Sources list that gives each paper's full official title and URL. Do not change this file afterwards; later steps compare against it.
-4. **Cite** — Spawn the `verifier` agent to add inline citations and verify every source URL in the draft. Use this task text as written, with the slug filled in; do not add your own rules about what to remove or soften:
+3. **Synthesize** — Separate consensus, disagreements, and open questions. For publication-corpus reviews, also identify 3-5 research trajectories and the 3-5 papers that most changed the corpus direction; rank them by contrastive originality, methodology strength, and relationship to prior art rather than by author prestige alone. When useful, propose concrete next experiments or follow-up reading. Use Mermaid diagrams for taxonomies, method pipelines, or lab trajectory maps when the structure is source-supported and changes the reader's research decision. Keep the output to research evidence, source coverage, and next research decisions; do not create non-research operational artifacts from a literature review run. Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. If you gathered sources yourself, save the facts with `feynman_fact_save` first. Save the draft to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger. Run `feynman_fact_check` on the draft and fix what it lists. Do not change this file afterwards; later steps compare against it.
+4. **Cite** — Spawn the `verifier` agent to check every claim against its source. Use this task text as written, with the slug filled in; do not add your own rules about what to remove or soften:
 
    ```json
    {
      "agent": "verifier",
-     "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and evidence_path outputs/.drafts/<slug>-evidence.md, and fix what it reports.",
+     "task": "Check every claim in outputs/.drafts/<slug>-draft.md against its source. The fact ledger is outputs/.drafts/<slug>-facts.jsonl; the research files outputs/.drafts/<slug>-research-*.md show where to look and are not evidence. Save a fact for each figure and main claim that has none. Remove a claim only under your removal rules, and list it in outputs/.drafts/<slug>-evidence.md. Write the complete document, with a fact ID after each claim, to outputs/.drafts/<slug>-cited.md, then run feynman_fact_check and feynman_citation_check as your instructions describe, and fix what they report.",
      "output": "outputs/.drafts/<slug>-cited.md"
    }
    ```
@@ -36,18 +36,38 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
    ```json
    {
      "agent": "reviewer",
-     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read the fact ledger outputs/.drafts/<slug>-facts.jsonl and outputs/.drafts/<slug>-evidence.md first. Compare each claim with the quote and context of the fact it cites. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker or stronger than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
      "output": "outputs/.drafts/<slug>-verification.md"
    }
    ```
 
-   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
-6. **Deliver** — Save the final literature review to `outputs/<slug>.md`, then run `feynman_citation_check` on the final file against the draft:
+   If the report lists research gaps, or a claim is about to be removed because no source was found, send one follow-up `researcher` before you change the text:
 
    ```json
-   { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md", "evidence_path": "outputs/.drafts/<slug>-evidence.md" }
+   {
+     "agent": "researcher",
+     "task": "Follow-up on outputs/.drafts/<slug>-verification.md: answer each question under Research gaps, and look for a source for each claim marked absent or not checked in outputs/.drafts/<slug>-evidence.md. Read outputs/.drafts/<slug>-research-*.md first for what was already searched. Save facts to outputs/.drafts/<slug>-facts.jsonl. Write what you found, and what you could not find with the searches you tried, to outputs/.drafts/<slug>-research-followup.md.",
+     "output": "outputs/.drafts/<slug>-research-followup.md"
+   }
    ```
 
-   Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Check each `uncheckedFigures` item against its source and add its evidence row. Restore every dropped figure unless `outputs/.drafts/<slug>-evidence.md` marks it `contradicted`, `absent`, or `no such source`; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing.
+   Wait for it, then use the new facts: correct citations, add missing opposing evidence, and remove only what it also could not find. Run one follow-up round at most; list the gaps that remain in Open Questions.
+
+   Apply the fixes yourself in `outputs/.drafts/<slug>-cited.md`, keeping the fact IDs. Reject a finding that removes or weakens a claim with a saved fact, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
+6. **Deliver** — The final literature review is `outputs/<slug>.md`; run `feynman_fact_check` to write it:
+
+   ```json
+   { "path": "outputs/.drafts/<slug>-cited.md", "ledger": "outputs/.drafts/<slug>-facts.jsonl", "output": "outputs/<slug>.md" }
+   ```
+
+   It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". Do not write the finished report yourself to get around the check.
+
+   Then run `feynman_citation_check` on the finished report against the draft:
+
+   ```json
+   { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
+   ```
+
+   Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless `outputs/.drafts/<slug>-evidence.md` marks it `contradicted`, `absent`, or `no such source`; list the figures you leave out, with the reason, in the provenance file. Make corrections in the cited file and build the report again.
 
    Write a provenance record alongside it as `outputs/<slug>.provenance.md` listing: date, sources consulted vs. accepted vs. rejected, verification status, and intermediate research files used; for publication-corpus reviews, include the publication-log path and unresolved corpus gaps. Before you stop, verify on disk that both files exist; do not stop at an intermediate cited draft alone.

@@ -15,7 +15,7 @@ For broad deep research and literature review tasks, workflow prompts can run se
 
 ## Tools
 
-The researcher runs with high thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, and the Hugging Face tools `hf_dataset_info`, `hf_repo_files`, and `hf_repo_read_file`. It does not load the `alpha_*` tools; it uses `feynman alpha search` through the shell when alphaXiv is logged in.
+The researcher runs with high thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, `feynman_fact_save`, and the Hugging Face tools `hf_dataset_info`, `hf_repo_files`, and `hf_repo_read_file`. It does not load the `alpha_*` tools; it uses `feynman alpha search` through the shell when alphaXiv is logged in.
 
 ## Source routing
 
@@ -31,6 +31,8 @@ The researcher runs with high thinking and these tools: file and shell tools (`r
 ## Output
 
 The researcher writes to the output path the workflow assigns. The file contains an evidence table with stable numeric source IDs and at least five entries, findings that cite those IDs inline, a numbered Sources list with direct URLs, and a Coverage Status section listing what was checked, what remains uncertain, and any tasks it could not complete. It returns a one-line summary to the lead agent rather than the full findings.
+
+It saves each finding with `feynman_fact_save` to the fact ledger, `outputs/.drafts/<slug>-facts.jsonl`: the claim, the exact source sentence, and the source. Code refuses a quote that is not in text read from that source and names the source that does contain it.
 
 Every source needs a checkable URL, and the researcher labels inferences separately from claims it read directly.
 

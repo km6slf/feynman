@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, sentences } from "../extensions/research-tools/fact-ledger.js";
-import { captureSourceText, findQuote, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
 const page = (url: string, text: string, extra: Record<string, unknown> = {}) => ({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }], details: { urls: [url], successful: 1, title: "A page", mode: "readable", ...extra } });
@@ -97,7 +97,7 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	const dir = mkdtempSync(join(tmpdir(), "facts-"));
 	type Tool = { name: string; execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> };
 	const tools = new Map<string, Tool>(); let hook: (event: unknown, ctx: unknown) => void = () => {};
-	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (_name: string, handler: typeof hook) => { hook = handler; } } as never);
+	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (name: string, handler: typeof hook) => { if (name === "tool_result") hook = handler; } } as never);
 	const run = async (name: string, params: unknown) => (await tools.get(name)!.execute("1", params, undefined, undefined, { cwd: dir })).details;
 	hook(page(PAPER, oracle), { cwd: dir });
 	const ledger = "outputs/.drafts/x-facts.jsonl";
@@ -114,4 +114,25 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	// An entry edited by hand is dropped, because its ID no longer matches its content.
 	const text = readFileSync(join(dir, ledger), "utf8");
 	assert.equal(parseLedger(text.replace("reaches 96.4%", "reaches 99.4%")).damaged.length, 1);
+});
+
+test("a resumed session still knows what it read", async () => {
+	const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
+	const texts = registerSourceCapture({ on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, handler) } as never);
+	const { content, details } = page(PAPER, oracle);
+	const messages = [{ role: "assistant", content: [{ type: "toolCall", id: "a", name: "fetch_content", arguments: { url: PAPER } }] }, { role: "toolResult", toolCallId: "a", toolName: "fetch_content", content, details, isError: false }];
+	handlers.get("session_start")!({}, { cwd: "/work", sessionManager: { getBranch: () => messages.map((message) => ({ type: "message", message })) } });
+	assert.deepEqual(texts.sources(), [PAPER]);
+});
+
+test("agents and workflows use the ledger, and gaps go back to a researcher", () => {
+	const read = (path: string) => readFileSync(path, "utf8");
+	for (const agent of ["researcher", "verifier"]) assert.match(read(`.feynman/agents/${agent}.md`), /^tools:.*\bfeynman_fact_save\b/m);
+	assert.match(read(".feynman/agents/verifier.md"), /^tools:.*\bfeynman_fact_check\b/m);
+	for (const name of ["lit", "deepresearch"]) {
+		const prompt = read(`prompts/${name}.md`);
+		assert.match(prompt, /"ledger": "outputs\/\.drafts\/<slug>-facts\.jsonl", "output": "outputs\/<slug>\.md"/);
+		assert.match(prompt, /"agent": "researcher",\n\s*"task": "Follow-up on/);
+		assert.match(prompt, /Do not write the finished report yourself/);
+	}
 });
