@@ -39,11 +39,16 @@ export function planProblems(question: string, text: string): string[] {
 	return problems;
 }
 
-/** Puts the exact question at the end of each researcher brief, because a brief in other words can lose part of it. */
-export function withQuestion(question: string, brief: string): string {
+/** Puts the exact question at the end of each plan and researcher brief, because other words can lose part of it. */
+export function withQuestion(question: string, brief: string, whole = false): string {
 	const own = brief.split(HEADING)[0]!.trimEnd();
-	return `${own}\n\n${HEADING}\n\n${question}\n\nAnswer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead.\n`;
+	return `${own}\n\n${HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}\n`;
 }
+
+const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retrieved|looked up|fetched)\b/i;
+
+/** Lines of a draft that admit a missing search, such as "FY2025 growth: not extracted". */
+export const unfinished = (draft: string): string[] => draft.split("\n").map((line) => line.trim()).filter((line) => !line.startsWith("#") && UNFINISHED.test(line) && !/\bsearched\b/i.test(line));
 
 export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
 	if (env.PI_SUBAGENT_CHILD === "1") return;
@@ -63,13 +68,24 @@ export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
 			if (((await stat(path).catch(() => undefined))?.mtimeMs ?? 0) < since - 2000) continue;
 			let text = await readFile(path, "utf8").catch(() => "");
 			if (!text || seen.get(path) === text) continue;
-			if (/-T\d+\.md$/.test(name) && text !== withQuestion(question, text)) {
-				text = withQuestion(question, text);
+			const whole = !/-T\d+\.md$/.test(name);
+			if (text !== withQuestion(question, text, whole)) {
+				text = withQuestion(question, text, whole);
 				await writeFile(path, text);
 			}
 			seen.set(path, text);
 			const problems = planProblems(question, text);
 			if (problems.length) notes.push(`[Feynman] Correct outputs/.plans/${name} before you start the researchers:\n- ${problems.join("\n- ")}`);
+		}
+		const drafts = resolve(ctx.cwd, "outputs", ".drafts");
+		for (const name of (await readdir(drafts).catch(() => [])).filter((entry) => entry.endsWith("-draft.md"))) {
+			const path = resolve(drafts, name);
+			if (((await stat(path).catch(() => undefined))?.mtimeMs ?? 0) < since - 2000) continue;
+			const text = await readFile(path, "utf8").catch(() => "");
+			if (seen.get(path) === text) continue;
+			seen.set(path, text);
+			const open = unfinished(text);
+			if (open.length) notes.push(`[Feynman] outputs/.drafts/${name} lists things that were not looked up:\n- ${open.map((line) => line.slice(0, 240)).join("\n- ")}\nThe question was: ${question}\nFind each one that the question asks for before you start the verifier: open the filing or paper that covers that period, save the fact, and correct the draft. An annual report also gives the earlier years.`);
 		}
 		return notes.length ? { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] } : undefined;
 	});

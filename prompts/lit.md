@@ -39,7 +39,7 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
    ```json
    {
      "agent": "reviewer",
-     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read the fact ledger outputs/.drafts/<slug>-facts.jsonl and outputs/.drafts/<slug>-evidence.md first. Compare each claim with the quote and context of the fact it cites. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker or stronger than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read the user's question at the end of outputs/.plans/<slug>.md, when it is there, and list any item, subject or period that the text leaves out. Read the fact ledger outputs/.drafts/<slug>-facts.jsonl and outputs/.drafts/<slug>-evidence.md first. Compare each claim with the quote and context of the fact it cites. Do not edit the artifact. Report sources that do not exist, claims their source contradicts, unsupported claims, claims weaker or stronger than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
      "output": "outputs/.drafts/<slug>-verification.md"
    }
    ```

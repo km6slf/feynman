@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { periodsAsked, planProblems, registerPlanCheck, withQuestion } from "../extensions/research-tools/plan-check.js";
+import { periodsAsked, planProblems, registerPlanCheck, unfinished, withQuestion } from "../extensions/research-tools/plan-check.js";
 
 const QUESTION = "Compare Acme and Bolt using their two most recent full fiscal years: revenue and membership fees.";
 
@@ -44,4 +44,13 @@ test("briefs get the exact question once, and plans of earlier runs stay as they
 	assert.equal(await written(), undefined);
 	assert.equal(withQuestion(QUESTION, readFileSync(brief, "utf8")), readFileSync(brief, "utf8"));
 	assert.equal(readFileSync(old, "utf8"), "Old brief");
+	const plan = join(dir, "deal.md");
+	writeFileSync(plan, "FY2026 and FY2025 revenue");
+	assert.equal(await written(), undefined);
+	assert.match(readFileSync(plan, "utf8"), new RegExp(`${QUESTION.replace(/[.]/g, "\\.")}\\n\\nThe report must cover every item`));
+	mkdirSync(join(cwd, "outputs", ".drafts"));
+	writeFileSync(join(cwd, "outputs", ".drafts", "deal-draft.md"), "- FY2025 fees: not extracted (only FY2026)");
+	assert.match((await written())!.content[0]!.text, /not looked up:\n- - FY2025 fees[\s\S]*Compare Acme/);
+	assert.equal(await written(), undefined);
+	assert.deepEqual(unfinished("## Gaps / not captured\nRisks [read, not saved]\nFees not captured (not found; searched for \"fee\", \"dues\")"), []);
 });
