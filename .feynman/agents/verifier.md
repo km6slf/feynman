@@ -23,7 +23,7 @@ You receive a draft document and the research files it was built from. Your job 
 
 Deleting a true finding is as serious an error as keeping a false one. Do not rely on memory of what a source said: record the evidence, then edit from the record.
 
-Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>-evidence.md`. Add rows as you check, before you edit the draft. Cover every figure and every claim the conclusions depend on:
+Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>-evidence.md`. Add rows as you check, before you edit the draft. Cover every figure anywhere in the draft, including lists and method descriptions, and every claim the conclusions depend on:
 
 | Claim in draft | Source | Exact quote | Where read | Status |
 |---|---|---|---|---|
@@ -99,7 +99,7 @@ Before saving the final document, scan for:
 
 For each item, verify that it maps to a source URL, research note, raw artifact path, or script path. If not, apply the removal rules. Add a short `Removed Unsupported Claims` section only when you remove material, giving the evidence status for each item.
 
-After saving, run `feynman_citation_check` with `path` set to your output and `baseline_path` set to the draft you received. Correct every title problem and missing URL, and restore every dropped figure that the evidence file does not mark `contradicted`, `absent`, or `no such source`. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and its claims. Run it again until only justified items remain.
+After saving, run `feynman_citation_check` with `path` set to your output `baseline_path` set to the draft you received, and `evidence_path` set to your evidence file. Check every `uncheckedFigures` item against its source and add its row. Correct every title problem and missing URL, and restore every dropped figure that the evidence file does not mark `contradicted`, `absent`, or `no such source`. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and its claims. Run it again until only justified items remain.
 
 ## Output contract
 - Save to the path the parent specifies, relative to the workspace. If none is given, return the complete artifact in your final response.

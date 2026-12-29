@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { checkCitations, droppedFigures, hasFullTitle, parseSourceEntries, registerCitationCheckTool } from "../extensions/research-tools/citation-check.js";
+import { checkCitations, droppedFigures, hasFullTitle, parseSourceEntries, registerCitationCheckTool, uncheckedFigures } from "../extensions/research-tools/citation-check.js";
 import { setArxivRetryDelayForTests } from "../extensions/research-tools/science-database-arxiv.js";
 
 const originalFetch = globalThis.fetch;
@@ -130,6 +130,12 @@ test("figures lost since the draft are listed", () => {
 	const final = "- Beats materially larger models [8].\n- More effective above a threshold.\n- Gains of 52.90% → 96.4 and >4×.\n\n## Sources\n1. X — https://arxiv.org/abs/2408.03314";
 	assert.deepEqual(droppedFigures(draft, final).map((row) => row.figures), [["14x"], ["14b"]]);
 	assert.deepEqual(droppedFigures(draft, draft), []);
+});
+
+// A verifier kept a wrong figure in a methods list because it never recorded that source.
+test("figures without a row in the evidence file are listed", () => {
+	const evidence = "| Claim | Source | Exact quote | Where read | Status |\n|---|---|---|---|---|\n| beats a 14× larger model | Snell | \"outperform a 14x larger model\" | abstract | supported |";
+	assert.deepEqual(uncheckedFigures("- Beats a 14x larger model [8].\n- PRMs are >31% more accurate [18].", evidence), [{ figures: ["31%"], text: "- PRMs are >31% more accurate [18]." }]);
 });
 
 test("citation numbers, years, links and arXiv IDs are not figures", () => {

@@ -122,7 +122,7 @@ Use this shape:
 {
   "agent": "verifier",
   "async": true,
-  "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and fix what it reports.",
+  "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and evidence_path outputs/.drafts/<slug>-evidence.md, and fix what it reports.",
   "output": "outputs/.drafts/<slug>-cited.md"
 }
 ```
@@ -168,7 +168,7 @@ Then run `feynman_citation_check` on the final file against the draft:
 { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
 ```
 
-Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
+Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. When an evidence file exists, pass it as `evidence_path` and check each `uncheckedFigures` item against its source. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
 
 Write provenance next to it as `<slug>.provenance.md`:
 

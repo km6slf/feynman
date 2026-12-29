@@ -102,9 +102,9 @@ const FIGURE = /(?<![\p{L}\p{N}.])(\d[\d,]*(?:\.\d+)?)\s?(%|\\?%|×|x(?![\p{L}\p
 
 export function figures(markdown: string): Map<string, string> {
 	const found = new Map<string, string>();
-	const text = splitSources(markdown).body.replace(/https?:\/\/\S+/g, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ").replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×");
-	for (const line of text.split("\n")) {
-		for (const match of line.matchAll(FIGURE)) {
+	for (const line of splitSources(markdown).body.split("\n")) {
+		const text = line.replace(/https?:\/\/\S+/g, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ").replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×");
+		for (const match of text.matchAll(FIGURE)) {
 			const value = match[1]!.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 			const unit = (match[2] ?? "").replace("\\", "").replace("×", "x").toLowerCase();
 			if (!unit && !value.includes(".") && (Number(value) < 100 || /^(?:19|20)\d\d$/.test(value))) continue;
@@ -115,18 +115,26 @@ export function figures(markdown: string): Map<string, string> {
 	return found;
 }
 
-/** Figures the baseline states that the current file no longer contains, grouped by baseline line. */
-export function droppedFigures(baseline: string, current: string): { figures: string[]; baselineText: string }[] {
-	const kept = figures(current);
+/** Figures that one text states and another does not contain, grouped by the line that states them. */
+function figuresMissingFrom(other: string, stated: string): [string, string[]][] {
+	const kept = figures(other);
 	// "50.0%" in a table header column and "50.0" in a cell are the same figure.
 	const keptValues = new Set([...kept.keys()].map((key) => key.replace(/[^\d.]+$/, "")));
 	const byLine = new Map<string, string[]>();
-	for (const [key, line] of figures(baseline)) {
+	for (const [key, line] of figures(stated)) {
 		if (kept.has(key) || keptValues.has(key.replace(/[^\d.]+$/, ""))) continue;
 		byLine.set(line, [...(byLine.get(line) ?? []), key]);
 	}
-	return [...byLine].map(([baselineText, dropped]) => ({ figures: dropped, baselineText }));
+	return [...byLine];
 }
+
+/** Figures the baseline states that the current file no longer contains. */
+export const droppedFigures = (baseline: string, current: string): { figures: string[]; baselineText: string }[] =>
+	figuresMissingFrom(current, baseline).map(([baselineText, dropped]) => ({ figures: dropped, baselineText }));
+
+/** Figures in the artifact that nobody recorded in the evidence file, so nobody checked them. */
+export const uncheckedFigures = (markdown: string, evidence: string): { figures: string[]; text: string }[] =>
+	figuresMissingFrom(evidence, markdown).map(([text, unchecked]) => ({ figures: unchecked, text }));
 
 function toRecord(value: unknown): SourceRecord | undefined {
 	const record = recordValue(value);
@@ -172,7 +180,7 @@ async function lookUpDois(dois: string[]): Promise<Map<string, Lookup>> {
 	return found;
 }
 
-export async function checkCitations(markdown: string, baseline?: string): Promise<Record<string, unknown>> {
+export async function checkCitations(markdown: string, baseline?: string, evidence?: string): Promise<Record<string, unknown>> {
 	const entries = parseSourceEntries(markdown);
 	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 	// arXiv and DOI entries are settled by their index record; the rest have only their link.
@@ -196,7 +204,8 @@ export async function checkCitations(markdown: string, baseline?: string): Promi
 	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
 	const deadUrls = linkProblems("dead"), notOpenedUrls = linkProblems("not_opened");
 	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
-	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length;
+	const unchecked = evidence === undefined ? undefined : uncheckedFigures(markdown, evidence);
+	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length && !unchecked?.length;
 	return {
 		ok,
 		sourcesListed: entries.length,
@@ -204,6 +213,7 @@ export async function checkCitations(markdown: string, baseline?: string): Promi
 		...(entries.length ? {} : { note: "No Sources or References list was found in this file, so no titles were checked." }),
 		titleProblems, notFound, deadUrls, notOpenedUrls, notChecked, missingUrl,
 		...(dropped ? { droppedFigures: dropped } : {}),
+		...(unchecked ? { uncheckedFigures: unchecked } : {}),
 		nextSteps: [
 			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper (likely where possiblyDifferentPaper is set), search for the cited title. If no such paper exists, remove the source and every claim that depends only on it."] : []),
 			...(notFound.length ? ["notFound: the identifier does not exist. Search for the cited title and use the real record. If no such paper exists, remove the source and every claim that depends only on it."] : []),
@@ -212,6 +222,7 @@ export async function checkCitations(markdown: string, baseline?: string): Promi
 			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or confirm it in another index."] : []),
 			...(missingUrl.length ? ["missingUrl: add the direct URL."] : []),
 			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it, or that the source does not exist. List every figure you leave out, with that reason, in the provenance file."] : []),
+			...(unchecked?.length ? ["uncheckedFigures: the evidence file has no row for these figures. Open each source, copy the sentence that states the figure into the evidence file, and correct the artifact if the source says something else. Do not add a row without a quote from the source."] : []),
 		],
 	};
 }
@@ -220,15 +231,16 @@ export function registerCitationCheckTool(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "feynman_citation_check",
 		label: "Citation Check",
-		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds identifiers and links that do not exist and sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. Read-only.",
+		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds identifiers and links that do not exist and sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. With evidence_path, also lists figures that have no row in the evidence file. Read-only.",
 		promptSnippet: "Check source titles against arXiv and Crossref, and list figures lost since an earlier draft.",
 		parameters: Type.Object({
 			path: Type.String({ description: "Markdown file to check, relative to the workspace." }),
 			baseline_path: Type.Optional(Type.String({ description: "Earlier draft to compare figures with, such as outputs/.drafts/<slug>-draft.md." })),
+			evidence_path: Type.Optional(Type.String({ description: "The verifier's evidence file, such as outputs/.drafts/<slug>-evidence.md." })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const read = (path: string) => readFile(resolve(ctx?.cwd ?? process.cwd(), path), "utf8");
-			const result = await checkCitations(await read(params.path), params.baseline_path ? await read(params.baseline_path) : undefined);
+			const result = await checkCitations(await read(params.path), params.baseline_path ? await read(params.baseline_path) : undefined, params.evidence_path ? await read(params.evidence_path) : undefined);
 			return { content: [{ type: "text", text: formatText(result) }], details: result };
 		},
 	});
