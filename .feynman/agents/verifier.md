@@ -69,6 +69,8 @@ If the search itself failed, try another index or provider before deciding.
 - `supported`: keep the claim and its exact figure. Do not replace a supported figure with vague wording such as "materially larger", and do not add "reported" or "not confirmed" to it.
 - `contradicted`: correct it.
 - `absent`: first rule out a wrong citation. Drafts often credit a true figure to the neighbouring source. Open the other sources in the list that cover the same subject and search them for the exact numbers, then run a `web_search` that includes the numbers. If another source states the claim, keep the claim, correct the citation, and record the quote. Remove the claim only when these searches have run and found nothing; name them in the evidence row.
+- Words such as "higher", "lower", "faster", or "comparable" are claims. Check their direction against the figures, for the same measure and period, in the summary too, and correct the ones that are wrong.
+- Write that a source does not state, report, or disclose something only after you searched its full text with `get_search_content` and `findText`, using at least two wordings. Otherwise write "not found in the parts read". Check such statements in the draft, also under Open Questions, and replace the ones that are wrong with what the source states.
 - `not checked`: keep the claim with its citation and add "(not checked against the full text)". This applies only to a source you have confirmed exists.
 - One primary source is enough to state what that source reports. Attribute it ("Snell et al. report..."); do not remove it for having a single source.
 

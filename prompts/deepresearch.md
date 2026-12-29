@@ -103,6 +103,7 @@ Include:
 - Findings organized by question/theme
 - Evidence-backed caveats and disagreements
 - Open questions
+- For each period and item the user asked for, the figure for exactly that period, or a statement of where you searched for it
 - No invented sources, results, figures, benchmarks, images, charts, or tables
 
 Before citation, sweep the draft:

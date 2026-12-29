@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, sentences } from "../extensions/research-tools/fact-ledger.js";
+import { missingPassages, passages } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -94,6 +95,25 @@ test("a filing's table row can be quoted as plain text, in the scale of its head
 	fact(save(texts, "E-commerce rose 16.1%", "E-commerce 13.6% 16.1%", PAPER));
 	assert.match(problem(save(texts, "E-commerce rose 16.1%", "E-commerce 13.6% 13.9% 16.1%", PAPER)), /not in the text/);
 	fact(save(texts, "The result held at p<0.05", "where p<0.05 and q>3", PAPER));
+});
+
+test("a search for a common word returns the passages with figures, and they can be quoted", () => {
+	const filler = "Our eCommerce sites serve many customers in every market we operate in. ".repeat(8);
+	const row = "Of total net sales, approximately $99.6 billion and $79.3 billion related to eCommerce for fiscal 2026 and 2025, respectively.";
+	const text = `${filler.repeat(80)}\n\n${row}\n\n${filler.repeat(80)}`;
+	const cache = mkdtempSync(join(tmpdir(), "page-search-"));
+	writeFileSync(join(cache, "abc123.json"), JSON.stringify({ id: "abc123", urls: [{ url: PAPER, content: text }] }));
+	const search = (matchCount: number, extra: Record<string, unknown> = {}) => ({ toolName: "get_search_content", input: { responseId: "abc123", findText: "ecommerce", ...extra }, content: [{ type: "text", text: "1. Q1 ×1\n…eCommerce…" }], details: { url: PAPER, matchCount } });
+	const found = missingPassages(search(1281), cache);
+	assert.ok(found);
+	assert.ok(found.includes(row));
+	assert.ok(found.length < 13_000);
+	const texts = opened({ ...search(1281), content: [{ type: "text", text: found }] });
+	fact(save(texts, "eCommerce sales were $99.6 billion", row, PAPER));
+	assert.equal(missingPassages(search(2), cache), undefined);
+	assert.equal(missingPassages(search(1281, { responseId: "../abc123" }), cache), undefined);
+	assert.equal(missingPassages(search(1281, { responseId: "gone" }), cache), undefined);
+	assert.deepEqual(passages("no such word", ["ecommerce"]), { text: "", shown: 0, total: 0 });
 });
 
 test("a file name gives way to the title printed in the document", () => {
