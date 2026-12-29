@@ -9,6 +9,7 @@ import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
+import { checkPeriod, statesDate } from "./periods.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -113,6 +114,8 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const { entry, at } = hit;
 	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
+	const period = checkPeriod(claim, `${quote} ${columns.map(({ heading }) => heading).join(" ")}`, entry.text, at.start);
+	if (period.problem) return { problem: period.problem };
 	const text = withoutTags(quote).replace(/\s+/g, " ").trim();
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
@@ -120,7 +123,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	if (official?.title && isFileName(official.title) && entry.readAs === "page" && !input.title?.trim()) return { problem: `This page calls itself "${official.title}", which tells a reader nothing. Save the fact again with title: the title as printed in the document, such as the company and the name of the report.` };
 	// The agent's title counts only when the source itself contains it.
 	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!) || namesDocument(input.title!, text.text)) ? input.title.trim() : official?.title;
-	const published = official?.published ?? input.published;
+	const published = official?.published ?? (input.published && (opened.some((text) => statesDate(text.text, input.published!)) || sourceKey(source).startsWith(`arxiv:${input.published.slice(2, 4)}`)) ? input.published : undefined);
 	const fact: Fact = {
 		id: factId({ claim, quote: text, source: cited }), claim, quote: text, source: cited,
 		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
@@ -132,6 +135,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
 	const notes = [
+		...(period.note ? [period.note] : []),
 		...(columns.length ? [`Columns in this table: ${showColumns(columns)}. Check that the claim gives each figure its own period and label.`] : []),
 		...(minor.length ? [`The quote does not contain ${minor.join(", ")} from the claim. Check that the source supports it.`] : []),
 	];

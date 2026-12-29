@@ -8,6 +8,7 @@ import { formulas, recalculate } from "../extensions/research-tools/calculations
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+import { statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -184,6 +185,22 @@ test("a refused quote comes back with what the source says there", () => {
 	assert.match("problem" in result ? result.problem : "", /nearest passage reads: "Net sales \$ 706,413 \$ 674,538 4\.7 %"/);
 	const other = save(texts, "Costs fell sharply", "Costs fell sharply in the last quarter", PAPER);
 	assert.doesNotMatch("problem" in other ? other.problem : "", /nearest passage/);
+});
+
+test("a full-year claim needs a full-year period in the source", () => {
+	const list = (heading: string) => `Fourth Quarter Highlights • Revenue rose. ${heading} • Share gains were broad. • eCommerce sales up 20% reflects strength in pickup and delivery.`;
+	const quote = "eCommerce sales up 20% reflects strength in pickup and delivery", claim = "eCommerce sales grew 20% in the full year";
+	const refused = save(opened(page(PAPER, list("Q4 FY25 Q4 FY24 FY25 FY24 Net sales"))), claim, quote, PAPER);
+	assert.match("problem" in refused ? refused.problem : "", /names this before it: Fourth Quarter, Q4 FY25, Q4 FY24, FY25, FY24.*"full year"/);
+	assert.ok("fact" in save(opened(page(PAPER, `${"Text. ".repeat(20)}${list("Results. ".repeat(12) + "Full Year Highlights")}`)), claim, quote, PAPER));
+	const open = save(opened(page(PAPER, list(""))), "eCommerce sales grew 20%", quote, PAPER);
+	assert.match("fact" in open ? open.note ?? "" : "", /Check whether the figure is for a quarter/);
+	assert.ok("fact" in save(opened(page(PAPER, "Accuracy rose by 20% on the full test set of problems.")), "Accuracy rose by 20%", "Accuracy rose by 20% on the full test set", PAPER));
+});
+
+test("a publication date counts only when the document states it", () => {
+	const text = "ISSAQUAH, Wash., September 24, 2026 - Costco today announced its results.";
+	assert.deepEqual(["2026-09-24", "2026-09", "2026", "2026-10-07", "2025", "2999", "soon"].map((date) => statesDate(text, date)), [true, true, true, false, false, false, false]);
 });
 
 test("a title may add the kind of document to the printed one", () => {

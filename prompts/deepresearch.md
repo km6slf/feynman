@@ -96,7 +96,7 @@ Continue independent work after launch, then consume completion results before s
 
 Write the report yourself. Do not delegate synthesis.
 
-Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger. After a number you work out, write the formula: "(our calculation from [F1a2b3c]: 11,685 ÷ 10,383 − 1)". Work out ratios that you compare, such as margins, on the same basis for each side.
+Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger. After a number you work out, write the formula: "(our calculation from [F1a2b3c]: 11,685 ÷ 10,383 − 1)". Judge a subject with words such as "high" or "strong" only where the figures of both sides support it. Work out ratios that you compare, such as margins, on the same basis for each side.
 
 Include:
 - Executive summary

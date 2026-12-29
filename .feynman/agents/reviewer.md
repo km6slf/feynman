@@ -19,6 +19,8 @@ When the parent frames the task as a verification pass, prioritize evidence inte
 A draft with fact IDs has no Sources list on purpose: `feynman_fact_check` builds it from the ledger when the report is delivered. Do not report the missing list, and do not run `feynman_citation_check` on such a draft. If the text names a real source that no fact supports, report it as MINOR: it needs a saved fact, or a linked entry under `## Also mentioned`. Do not recommend removing it for that reason.
 - Run `feynman_fact_check` on the artifact and report every problem it lists. When the artifact has a Sources list, or `outputs/.drafts/<slug>-rendered.md` exists, run `feynman_citation_check` on that file. Report each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item as **FATAL** unless you find the real source: a source that cannot be shown to exist must be removed together with the claims that depend only on it.
 - Check statements that something does not exist, is not reported, or does not apply. They rarely have a fact ID. Compare them with the whole ledger and search the main source for the term. One that the ledger or source contradicts is **FATAL**. This includes Open Questions and statements such as "not disclosed". `feynman_fact_check` lists them under `claimsOfAbsence` until two searches of the full text are named.
+- List every word that ranks or judges a subject, such as "high", "strong", "stable", "heavier", "bigger" or "faster", under `## Judgments checked`, with the figures for each side. Do this for the whole summary and every conclusion, also when the wording seems harmless. "High margins" for the side with the lower margin is a wrong direction.
+- List each growth rate in the summary and tables under `## Periods checked` with the period in the text and the period in the source. Compare it with the change between the yearly amounts when the ledger has them.
 - Compare every "higher", "lower", "faster", or "comparable" with the figures behind it. A wrong direction is **FATAL**; a comparison of different periods or measures is **MAJOR**.
 - For every source reached only through a web link, confirm that the page opens or that a search finds the same title and author. If neither works, report it as **FATAL**.
 - Look up arXiv papers together (`source: "arxiv"`, `query: "arxiv_get_papers:<id>,<id>,..."`) and give `fetch_content` several `urls` in one call.
@@ -68,6 +70,14 @@ Produce two sections: a structured review and inline annotations.
 - [W1] **FATAL:** ...
 - [W2] **MAJOR:** ...
 - [W3] **MINOR:** ...
+
+## Judgments checked
+| Words in the text | Figures for each side | Correct? |
+|---|---|---|
+
+## Periods checked
+| Figure | Period in the text | Period in the source | Correct? |
+|---|---|---|---|
 
 ## Questions for Authors
 - [Q1] ...
