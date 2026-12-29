@@ -65,6 +65,13 @@ test("links to the same paper are one source", () => {
 	assert.notEqual(sourceKey("https://example.com/a?id=1"), sourceKey("https://example.com/a?id=2"));
 });
 
+test("a file in a cloned repository is cited by its GitHub address", () => {
+	const quote = "o4-mini reported 99.5% pass@1 with a Python interpreter.", root = "/tmp/clones/abc";
+	const texts = opened(page("https://github.com/lab/notes/blob/main/README.md", `Repository cloned to: ${root}\n\nReadme`), { toolName: "read", input: { path: `${root}/docs/a b.md` }, content: [{ type: "text", text: quote }] });
+	const saved = fact(save(texts, "o4-mini reported 99.5%", quote, `${root}/docs/a b.md`));
+	assert.deepEqual([saved.source, saved.read_as], ["https://github.com/lab/notes/blob/main/docs/a%20b.md", "page"]);
+});
+
 test("an index record supplies the official title and authors", () => {
 	const text = "We show an improvement of 21.6 points on the test set.";
 	const texts = opened({ toolName: "feynman_science_database_search", input: {}, content: [], details: { results: [{ title: "The Full Official Title", authors: ["Ada First", "Bo Second"], abs_url: "https://arxiv.org/abs/2408.15240", published: "2024-08-27T00:00:00Z", abstract: text }] } });
@@ -91,6 +98,12 @@ test("a draft is checked sentence by sentence", () => {
 
 test("quantities separate figures from prose numbers", () => {
 	assert.deepEqual(quantities("In 2025, 3 of 14B models (GPT-4, o1) gained 25 basis points [3, 4] at $5").filter((q) => !q.minor).map((q) => q.value + q.unit), ["14b", "25bp", "5"]);
+});
+
+test("section numbers and version names are not figures, but results next to a name are", () => {
+	const main = (text: string) => quantities(text).filter((q) => !q.minor).map((q) => q.value + q.unit);
+	assert.deepEqual(main("As §5.2 and Table 3.1 show, Claude 3.7 Sonnet, GPT-4.5 and Llama 3.1-70B differ"), ["70b"]);
+	assert.deepEqual(main("MATH 23.4 and GSM8K 52.9% at 2,000 tokens, up 1.24"), ["23.4", "52.9%", "2000", "1.24"]);
 });
 
 test("the tools save, refuse to write a report with an unsupported figure, then write it", async () => {

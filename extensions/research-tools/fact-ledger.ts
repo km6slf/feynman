@@ -34,14 +34,18 @@ const UNITS: [RegExp, string][] = [
 export function quantities(text: string): Quantity[] {
 	const clean = text.replace(/https?:\/\/\S+/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ")
 		.replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×").replace(/\\([%$])/g, "$1");
-	return [...clean.matchAll(/(?<![\p{L}\p{N}.])([$€£¥])?\s?(\d[\d,]*(?:\.\d+)?)/gu)].map((match) => {
+	return [...clean.matchAll(/(?<![\p{L}\p{N}.])([$€£¥])?\s?(\d+(?:,\d{3})*(?:\.\d+)?)/gu)].map((match) => {
 		const rest = clean.slice(match.index + match[0].length).replace(/^[\s$*_-]{0,2}/, "");
 		const found = UNITS.find(([pattern]) => pattern.test(rest));
 		const unit = found ? found[1] || rest[0]!.toLowerCase() : "";
 		const digits = match[2]!.replace(/,/g, "");
 		const value = digits.includes(".") ? digits.replace(/0+$/, "").replace(/\.$/, "") : digits;
+		// "GPT-4.5", "Claude 3.7 Sonnet" and "§5.2" name something; they are not findings.
+		const before = clean.slice(0, match.index), after = clean.slice(match.index + match[0].length);
+		const label = /(?:§|\b(?:sections?|sec\.|figures?|fig\.|tables?|appendix|eq\.|equations?|chapters?|versions?)\s?)$/i.test(before + (/^\s/.test(match[0]) ? " " : ""))
+			|| /\p{L}-$/u.test(before) || (/\p{Lu}[\p{L}\p{N}]*\s?$/u.test(before) && /^(?:\s\p{Lu}|-[\p{L}\d])/u.test(after));
 		// Bare small integers and years are mostly list numbers, dates and prose.
-		const minor = !unit && !match[1] && !digits.includes(".") && (Number(value) < 100 || /^(?:19|20)\d\d$/.test(value));
+		const minor = !unit && !match[1] && label || !unit && !match[1] && !digits.includes(".") && (Number(value) < 100 || /^(?:19|20)\d\d$/.test(match[2]!));
 		return { value, unit, currency: match[1] ?? "", text: (match[0] + (found ? ` ${rest.match(found[0])?.[0] ?? ""}` : "")).trim(), minor };
 	});
 }
@@ -72,10 +76,12 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
 	const { entry, at } = hit;
+	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
+	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
 	const published = official?.published ?? input.published;
 	const fact: Fact = {
-		id: factId({ claim, quote, source }), claim, quote, source,
+		id: factId({ claim, quote, source: cited }), claim, quote, source: cited,
 		...(official?.title ? { title: official.title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
 		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
@@ -137,7 +143,11 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 			const missing = missingFrom(stated, ids.flatMap((id) => quoted.get(id) ?? []));
 			if (OPEN_LABEL.test(sentence)) { if (missing.length || !ids.length) labelled.push({ ...row, ...(missing.length ? { figures: missing } : {}) }); continue; }
 			if (missing.length) {
-				const savedAs = [...quoted].filter(([, known]) => stated.some((item) => missing.includes(item.text) && known.some((other) => sameQuantity(item, other)))).map(([id]) => id).slice(0, 5);
+				// Suggest the facts that state the most of the missing figures.
+				const wanted = stated.filter((item) => missing.includes(item.text));
+				const matches = [...quoted].map(([id, known]) => ({ id, count: wanted.filter((item) => known.some((other) => sameQuantity(item, other))).length }));
+				const best = Math.max(0, ...matches.map(({ count }) => count));
+				const savedAs = best ? matches.filter(({ count }) => count === best).map(({ id }) => id).slice(0, 3) : [];
 				(ids.length ? figuresNotInFact : figuresWithoutFact).push({ ...row, figures: missing, ...(ids.length ? { ids } : {}), ...(savedAs.length ? { savedAs } : {}) });
 			} else if (!ids.length && sentence.replace(/[^\p{L}]/gu, "").length > 40 && !/^\s*\|/.test(sentence)) untagged.push(row);
 		}

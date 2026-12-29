@@ -89,6 +89,14 @@ export class SourceTexts {
 	private size = 0;
 	/** Files the agent wrote itself are not sources, wherever it saved them. */
 	readonly written = new Set<string>();
+	/** Local clones that fetch_content made, with the web address of their files. */
+	readonly clones = new Map<string, string>();
+
+	/** The public address of a file in a clone, so that a citation does not point to a temporary path. */
+	publicUrl(path: string): string | undefined {
+		for (const [root, url] of this.clones) if (path.startsWith(`${root}/`)) return `${url}/${path.slice(root.length + 1).split("/").map(encodeURIComponent).join("/")}`;
+		return undefined;
+	}
 
 	add(entry: SourceText, aliases: string[] = []): void {
 		if (!entry.text.trim()) return;
@@ -140,6 +148,9 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 		const urls = arrayValue(details.urls);
 		// Several URLs return only a list of titles. Other modes return a model's words, not the page's.
 		if (urls.length !== 1 || details.error || details.successful === 0 || input.prompt || !/^(?:readable|raw)$/.test(String(details.mode ?? input.mode ?? "readable"))) return;
+		const clone = /^Repository cloned to: (\S.*)$/m.exec(text)?.[1]?.trim();
+		const repo = /^https:\/\/github\.com\/([^/]+\/[^/?#]+?)(?:\.git)?(?:\/(?:blob|tree)\/([^/?#]+))?(?:[/?#]|$)/.exec(String(urls[0]));
+		if (clone && repo) texts.clones.set(clone, `https://github.com/${repo[1]}/blob/${repo[2] ?? "HEAD"}`);
 		texts.add({ source: String(urls[0]), title: stringValue(details.title), readAs: "page", text });
 	} else if (event.toolName === "get_search_content") {
 		const url = stringValue(details.url);
@@ -164,7 +175,8 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 		const path = stringValue(input.path ?? input.file_path)?.replace(/^@/, "");
 		// The agent's own notes and drafts are not sources.
 		if (!path || texts.written.has(resolve(cwd, path)) || /(?:^|\/)(?:outputs|papers|notes|\.feynman)\//.test(path)) return;
-		texts.add({ source: resolve(cwd, path), readAs: "file", text }, [path]);
+		const url = texts.publicUrl(resolve(cwd, path));
+		texts.add({ source: url ?? resolve(cwd, path), readAs: url ? "page" : "file", text }, [path, resolve(cwd, path)]);
 	}
 }
 

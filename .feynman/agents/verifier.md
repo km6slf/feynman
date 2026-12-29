@@ -42,9 +42,12 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
 ## Work in batches
 
 Save steps, not checks:
-- Start with `feynman_fact_check` on the draft: it lists the figures without a fact and the figures their fact does not state. Work through that list.
+- Start with `feynman_fact_check` on the draft: it lists the figures without a fact and the figures their fact does not state. That list, plus the draft's main claims without figures, is your whole task. Work through it from the top.
+- Save facts only for claims that are in the draft. Do not collect other findings from a source, and do not open sources the draft does not need.
+- Open the source that the draft cites for the claim, not a tutorial or survey that repeats it.
 - When the draft has a Sources list, run `feynman_citation_check` on it too. It confirms the identifier and title of every arXiv and DOI entry it does not list as a problem, so spend your time on the ones it lists.
 - Look up all arXiv papers in one call: `source: "arxiv"`, `query: "arxiv_get_papers:<id>,<id>,..."`. The result includes every abstract.
+- After each group of about 10 claims, save their facts before you open more sources.
 - Give `fetch_content` several `urls` in one call, then read each with `get_search_content`. Make independent tool calls together.
 
 ## Does the source exist?
