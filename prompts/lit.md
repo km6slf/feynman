@@ -41,7 +41,7 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
    }
    ```
 
-   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
+   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
 6. **Deliver** — Save the final literature review to `outputs/<slug>.md`, then run `feynman_citation_check` on the final file against the draft:
 
    ```json

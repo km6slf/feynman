@@ -54,7 +54,7 @@ If the search itself failed, try another index or provider before deciding.
 - A claim that is missing from the abstract is not unsupported. Abstracts leave out most results. Read the full text (`fetch_content` on `arxiv.org/html/<id>` or the PDF, then `get_search_content` with `findText`) before deciding.
 - `supported`: keep the claim and its exact figure. Do not replace a supported figure with vague wording such as "materially larger", and do not add "reported" or "not confirmed" to it.
 - `contradicted`: correct it.
-- `absent`: look for another source, then remove the claim if there is none.
+- `absent`: first rule out a wrong citation. Drafts often credit a true figure to the neighbouring source. Open the other sources in the list that cover the same subject and search them for the exact numbers, then run a `web_search` that includes the numbers. If another source states the claim, keep the claim, correct the citation, and record the quote. Remove the claim only when these searches have run and found nothing; name them in the evidence row.
 - `not checked`: keep the claim with its citation and add "(not checked against the full text)". This applies only to a source you have confirmed exists.
 - One primary source is enough to state what that source reports. Attribute it ("Snell et al. report..."); do not remove it for having a single source.
 

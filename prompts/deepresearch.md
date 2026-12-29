@@ -150,7 +150,7 @@ Use this shape:
 }
 ```
 
-Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
+Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it or shows that the source does not exist. Before you remove a figure that its cited source does not contain, make sure the other listed sources on the subject were searched for it; if one states it, correct the citation. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
 
 When applying reviewer fixes, do not issue one giant `edit` tool call with many replacements. Use small localized edits only for 1-3 simple corrections. For section rewrites, table rewrites, or more than 3 substantive fixes, read the cited draft and write a corrected full file to `outputs/.drafts/<slug>-revised.md` instead.
 

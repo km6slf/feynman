@@ -168,6 +168,13 @@ test("a claim is not removed because an abstract does not mention it, and the re
 	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /do not edit the artifact/i);
 });
 
+// A true finding was deleted because the draft credited it to the wrong source in its own list.
+test("a figure missing from its cited source is looked for in the other sources before removal", () => {
+	assert.match(readFileSync(".feynman/agents/verifier.md", "utf8"), /`absent`: first rule out a wrong citation/);
+	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /citation to be corrected, not for removal/);
+	for (const name of ["lit", "deepresearch"]) assert.match(readFileSync(`prompts/${name}.md`, "utf8"), /correct the citation/);
+});
+
 test("a source that cannot be shown to exist is removed, not kept with a caveat", () => {
 	assert.match(readFileSync(".feynman/agents/verifier.md", "utf8"), /`no such source`: remove the source and every claim/);
 	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /cannot be shown to exist must be removed/);
