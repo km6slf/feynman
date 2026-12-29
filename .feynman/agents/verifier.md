@@ -79,7 +79,7 @@ If the search itself failed, try another index or provider before deciding.
 - Every factual claim gets at least one fact ID in the same sentence: "Transformers achieve 94.2% on MMLU [F1a2b3c]."
 - Several facts for one claim: "Recent work questions benchmark validity [F1a2b3c, F4d5e6f]."
 - Replace any `[1]`-style citation in the draft with the matching fact ID.
-- Mark a figure you worked out with the facts it comes from: "(our calculation from [F1a2b3c], [F4d5e6f])". `feynman_fact_check` repeats the calculation. Look at each item in `calculationsNotReproduced`: add the missing fact IDs. If it takes several steps, recalculate it with a tool and write "(our calculation, not repeated by code: <formula>)".
+- Mark a figure you worked out with the facts it comes from and the formula: "(our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1)". `feynman_fact_check` repeats the formula from the saved figures. Look at each item in `calculationsNotReproduced`: add the missing fact IDs or the formula. For what + − × ÷ and brackets cannot express, recalculate it with a tool and write "(our calculation, not repeated by code: <formula>)".
 - Hedged or opinion statements do not need citations.
 
 ## Source verification

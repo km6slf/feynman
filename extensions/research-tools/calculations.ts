@@ -12,14 +12,116 @@ export type Calculation = { figure: string; status: "matches" | "wrong" | "not r
 /** Among more amounts than this, an unrelated pair often comes close to any number by chance. */
 const FEW_AMOUNTS = 4;
 
+const NUMBER = /^([$€£¥]?)\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(%|trillion\b|billion\b|million\b|thousand\b|tn\b|bn\b|mn\b|[BMKTbmkt](?![\p{L}\p{N}])))?/u;
+type Token = number | string;
+type Formula = { text: string; result?: number; states?: string; unknown: string[] };
+
+/** The amount of a written operand, taken from the cited fact that states it, or undefined. "11,685" can stand for $11,685 million. */
+function operand(value: string, unit: string, inputs: Quantity[]): number | undefined {
+	const number = Number(value), step = 10 ** -(value.split(".")[1]?.length ?? 0);
+	if (unit === "%") return inputs.some((item) => item.unit === "%" && Number(item.value) === number) ? number / 100 : undefined;
+	if (!unit && (number === 1 || number === 100)) return number;
+	const amounts = inputs.map(amount).filter(Number.isFinite);
+	const precise = value.replace(/\D/g, "").replace(/^0+/, "").length >= 3;
+	for (const scale of unit ? [SCALES[unit]!] : precise ? Object.values(SCALES) : [1]) {
+		const near = amounts.filter((item) => Math.abs(item - number * scale) <= (precise ? 0.5001 * step * scale : 0)).sort((a, b) => Math.abs(a - number * scale) - Math.abs(b - number * scale));
+		if (near.length) return near[0];
+	}
+	return undefined;
+}
+
+/** Works out "(11,685 − 10,383) ÷ 10,383". Returns undefined when the tokens are not a complete formula. */
+function evaluate(tokens: Token[]): number | undefined {
+	let at = 0;
+	const atom = (): number => {
+		const token = tokens[at++];
+		if (typeof token === "number") return token;
+		if (token !== "(") return NaN;
+		const inner = sum();
+		return tokens[at++] === ")" ? inner : NaN;
+	};
+	const product = (): number => {
+		let result = atom();
+		while (tokens[at] === "×" || tokens[at] === "÷") result = tokens[at++] === "×" ? result * atom() : result / atom();
+		return result;
+	};
+	const sum = (): number => {
+		let result = product();
+		while (tokens[at] === "+" || tokens[at] === "−") result = tokens[at++] === "+" ? result + product() : result - product();
+		return result;
+	};
+	const result = sum();
+	return at === tokens.length && Number.isFinite(result) ? result : undefined;
+}
+
+/** The formulas written out in a sentence, worked out from the figures of the cited facts. */
+export function formulas(sentence: string, inputs: Quantity[]): Formula[] {
+	const text = sentence.replace(/\[F[0-9a-f]{6}[^\]]*\]/g, " ").replace(/\*\*/g, ""), found: Formula[] = [];
+	let tokens: { token: Token; start: number; end: number; unknown?: string }[] = [];
+	const close = (end: number) => {
+		while (tokens.length && typeof tokens.at(-1)!.token === "string" && tokens.at(-1)!.token !== ")") tokens.pop();
+		while (tokens.length && typeof tokens[0]!.token === "string" && tokens[0]!.token !== "(") tokens.shift();
+		// The formula usually stands inside the label's own brackets.
+		for (let depth = tokens.reduce((sum, { token }) => sum + (token === "(" ? 1 : token === ")" ? -1 : 0), 0); depth !== 0 && tokens.length; depth += depth > 0 ? -1 : 1) {
+			if (depth > 0 && tokens[0]!.token === "(") tokens.shift(); else if (depth < 0 && tokens.at(-1)!.token === ")") tokens.pop(); else break;
+		}
+		if (tokens.filter(({ token }) => typeof token === "number").length > 1) {
+			const start = tokens[0]!.start, last = tokens.at(-1)!.end;
+			const unknown = tokens.flatMap((item) => (item.unknown ? [item.unknown] : []));
+			const result = evaluate(tokens.map(({ token }) => token));
+			if (result !== undefined) found.push({ text: text.slice(start, last).replace(/\s+/g, " "), ...(unknown.length ? {} : { result }), unknown, states: /^\s*(?:=|≈)\s*[~≈$€£¥+−-]*\s?(\d+(?:,\d{3})*(?:\.\d+)?)/.exec(text.slice(last, end + 40))?.[1]?.replace(/,/g, "") });
+		}
+		tokens = [];
+	};
+	for (let at = 0; at < text.length;) {
+		const rest = text.slice(at), space = /^\s+/.exec(rest);
+		if (space) { at += space[0].length; continue; }
+		const number = /[\p{L}\p{N}.]$/u.test(text.slice(0, at)) ? null : NUMBER.exec(rest);
+		const sign = /^[÷/×*−+()]/.exec(rest)?.[0] ?? (/\s$/.test(text.slice(0, at)) ? /^[-–x](?=\s)/.exec(rest)?.[0] : undefined);
+		const afterNumber = typeof tokens.at(-1)?.token === "number" || tokens.at(-1)?.token === ")";
+		if (number && !afterNumber) {
+			const unit = /^%$/.test(number[3] ?? "") ? "%" : (number[3]?.[0]?.toLowerCase() ?? "");
+			const value = number[2]!.replace(/,/g, ""), known = operand(value, unit, inputs);
+			tokens.push({ token: known ?? Number(value) * (unit === "%" ? 0.01 : SCALES[unit] ?? 1), start: at, end: at + number[0].length, ...(known === undefined ? { unknown: number[0].trim() } : {}) });
+			at += number[0].length;
+		} else if (sign && (sign === "(" ? !afterNumber : sign === ")" ? tokens.length > 0 : afterNumber)) {
+			tokens.push({ token: ({ "/": "÷", "*": "×", x: "×", "-": "−", "–": "−" } as Record<string, string>)[sign] ?? sign, start: at, end: at + 1 });
+			at += 1;
+		} else {
+			close(at);
+			at += number ? 0 : 1;
+			if (number) continue;
+		}
+	}
+	close(text.length);
+	return found;
+}
+
 /**
  * Repeats a stated ratio, growth rate, difference or sum from the figures of the cited facts.
  * "wrong" means that one of them gives almost the stated number, so it was miscalculated or misrounded.
- * With many amounts to choose from, the near miss is only offered as `closest`.
+ * A formula written in the sentence decides. Without one, two figures that the sentence shows are
+ * accepted. With neither, and with many amounts to choose from, a pair
+ * that gives the number may be a coincidence, so it is only offered as `closest`.
  */
-export function recalculate(stated: Quantity, inputs: Quantity[]): Calculation {
+export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "", shown: Quantity[] = []): Calculation {
 	const scale = SCALES[stated.unit] ?? 1;
 	const step = scale * 10 ** -(stated.value.split(".")[1]?.length ?? 0), target = Number(stated.value) * scale;
+	const decimals = Math.max(0, Math.round(-Math.log10(step / scale)));
+	const written = formulas(sentence, inputs).flatMap(({ text, result, states, unknown }) => {
+		if (result === undefined) return states === stated.value ? [{ text, unknown, off: Infinity, value: NaN, states: true }] : [];
+		const readings = stated.unit === "%" ? [result * 100, (result - 1) * 100, result] : stated.unit === "bp" ? [result * 1e4] : stated.unit || stated.currency ? [result] : [result, result * 100];
+		return readings.map((value) => ({ text, unknown, off: Math.abs(Math.abs(value) - target) / step, value: Math.abs(value), states: Number(states) === Number(stated.value) }));
+	}).sort((a, b) => a.off - b.off);
+	const exact = written[0];
+	if (exact && exact.off <= 0.6) return { figure: show(stated), status: "matches", working: exact.text };
+	if (exact && exact.value && (exact.states || exact.off <= 3 && step / target < 0.02)) return { figure: show(stated), status: "wrong", working: `${exact.text} = ${Number((exact.value / scale).toFixed(decimals))}${stated.unit === "%" ? "%" : ""}` };
+	if (exact?.unknown.length) return { figure: show(stated), status: "not reproduced", closest: `${exact.unknown.join(", ")} is not in the cited facts` };
+	const visible = inputs.filter((item) => shown.some((other) => Math.abs(amount(item) - amount(other)) <= 1e-9 * amount(other)));
+	if (sentence && visible.length > 1 && visible.length < inputs.length) {
+		const pair = recalculate(stated, visible);
+		if (pair.status === "matches") return pair;
+	}
 	let best: { off: number; result: number; working: string } | undefined;
 	const consider = (result: number, working: string) => {
 		const off = Math.abs(Math.abs(result) - target) / step;
@@ -42,9 +144,9 @@ export function recalculate(stated: Quantity, inputs: Quantity[]): Calculation {
 	}
 	const figure = show(stated);
 	// Inputs are often rounded themselves, so allow slightly more than half a unit in the last place.
-	if (best && best.off <= 0.6) return { figure, status: "matches", working: best.working };
-	const near = best && best.off <= 3 && step / target < 0.02 ? `${best.working} = ${Number((best.result / scale).toFixed(Math.max(0, Math.round(-Math.log10(step / scale)))))}${stated.unit === "%" ? "%" : ` ${stated.unit}`.trimEnd()}` : undefined;
+	const near = best && best.off <= 3 && step / target < 0.02 ? `${best.working} = ${Number((best.result / scale).toFixed(decimals))}${stated.unit === "%" ? "%" : ` ${stated.unit}`.trimEnd()}` : undefined;
 	const amounts = new Set(inputs.filter((item) => !/^(?:%|bp|x)$/.test(item.unit)).map(amount)).size;
+	if (best && best.off <= 0.6) return amounts <= FEW_AMOUNTS ? { figure, status: "matches", working: best.working } : { figure, status: "not reproduced", closest: `${best.working}; write the formula if this is it` };
 	if (near && amounts <= FEW_AMOUNTS) return { figure, status: "wrong", working: near };
 	return { figure, status: "not reproduced", ...(near ? { closest: near } : {}) };
 }

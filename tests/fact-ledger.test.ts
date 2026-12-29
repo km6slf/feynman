@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
+import { formulas, recalculate } from "../extensions/research-tools/calculations.js";
+import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 
@@ -126,7 +127,10 @@ test("table figures keep their scale, and a chance near miss does not make a rig
 	assert.equal(checkDraft(`Operating income was $11.685B, from $10,383 million [${segments.id}].`, facts).blocking, 0);
 	assert.equal(checkDraft(`Operating income was $11.685 trillion [${segments.id}].`, facts).blocking, 1);
 	const from = `(our calculation from [${segments.id}], [${sales.id}])`;
-	assert.equal(checkDraft(`The margin was 3.93%, from 3.85% ${from}.`, facts).blocking, 0);
+	// Many figures and no formula: the pair that fits may be a coincidence.
+	assert.equal(checkDraft(`The margin was 3.93%, from 3.85% ${from}.`, facts).blocking, 1);
+	assert.equal(checkDraft(`The margin was 3.93%, from 3.85% (our calculation from [${segments.id}], [${sales.id}]: 11,685 ÷ 297.2 billion; 10,383 ÷ 269.9 billion).`, facts).blocking, 0);
+	assert.equal(checkDraft(`Income was $11.685B on sales of $297.2B, a margin of 3.93% ${from}.`, facts).blocking, 0);
 	const wrong = checkDraft(`The margin was 3.99% ${from}.`, facts).problems;
 	assert.deepEqual([wrong.wrongCalculations.length, wrong.calculationsNotReproduced.length], [0, 1]);
 });
@@ -143,6 +147,32 @@ test("a report that was copied past the check goes back to the drafts", async ()
 	writeFileSync(at("deal.md"), "Sales were $5 [1].");
 	assert.deepEqual(await returnUncheckedReports(cwd), []);
 	assert.deepEqual(await returnUncheckedReports(join(cwd, "missing")), []);
+});
+
+test("addresses that the run never saw are taken out of the provenance file", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "provenance-")), at = (path: string) => join(cwd, "outputs", path);
+	mkdirSync(at(".drafts"), { recursive: true });
+	writeFileSync(at(".drafts/deal-facts.jsonl"), '{"source":"https://stock.example/a/release.htm"}');
+	writeFileSync(at(".drafts/deal-notes.md"), "Rejected: https://blog.example/post");
+	const kept = "- Release (https://stock.example/a/release.htm); [post](https://blog.example/post/), https://seen.example/x.\n";
+	writeFileSync(at("deal.provenance.md"), `${kept}- 10-K (https://www.sec.example/1326801/costco.htm); https://www.sec.example/1326801/costco.htm/exhibit\n`);
+	const run = () => removeInventedAddresses(cwd, ["https://seen.example/x"], () => "");
+	assert.deepEqual((await run()).map(({ removed }) => removed.length), [2]);
+	const gone = "(address removed: not opened or found in this run)";
+	assert.equal(readFileSync(at("deal.provenance.md"), "utf8"), `${kept}- 10-K (${gone}); ${gone}\n`);
+	assert.deepEqual(await run(), []);
+});
+
+test("a written formula is repeated as it stands", () => {
+	const known = quantities("Operating income $11,685 million and $10,383 million; revenue $303,154 million and $275,235 million; fees $5,907 million; other income $6,750 million; shares of 4.7% and 5.1%");
+	const check = (text: string, figure: string) => { const { status, working } = recalculate(quantities(figure)[0]!, known, text); return [status, working]; };
+	assert.deepEqual(check("Income grew 12.5% (our calculation from [F1a2b3c]: 11,685/10,383 − 1 = 12.5%)", "12.5%"), ["matches", "11,685/10,383 − 1"]);
+	assert.deepEqual(check("Income grew 12.6% (our calculation: (11,685 − 10,383) ÷ 10,383)", "12.6%"), ["wrong", "(11,685 − 10,383) ÷ 10,383 = 12.5%"]);
+	assert.deepEqual(check("The margin was $11.685B / $303.2B = 9.85%", "9.85%"), ["wrong", "$11.685B / $303.2B = 3.85%"]);
+	assert.deepEqual(check("It gained 0.4 points (5.1% − 4.7%)", "0.4"), ["matches", "(5.1% − 4.7%)"]);
+	assert.deepEqual(check("Margin 4.24% (12,850 ÷ 303,154)", "4.24%"), ["not reproduced", undefined]);
+	assert.deepEqual(check("Income grew 12.5%", "12.5%"), ["not reproduced", undefined]);
+	assert.deepEqual(formulas("In 2025/2026 [1, 2] it rose 3–4% (see p. 7).", known).filter(({ result }) => result !== undefined), []);
 });
 
 test("an abbreviation does not end a sentence", () => {
@@ -288,6 +318,11 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	assert.match(readFileSync(join(dir, "outputs/x.md"), "utf8"), /96\.4% \[1\]\.\n\n## Sources\n\n1\. A page\. https/);
 	assert.match(readFileSync(join(dir, "outputs/x.evidence.md"), "utf8"), /52\.9% at N = 1/);
 	assert.deepEqual(await hook(bash), []);
+	const report = readFileSync(join(dir, "outputs/x.md"), "utf8");
+	writeFileSync(join(dir, "outputs/x.md"), report.replace("96.4", "99.4"));
+	assert.match((await hook(bash))[0]!.content.at(-1)!.text, /changed after the check/);
+	assert.equal(readFileSync(join(dir, "outputs/x.md"), "utf8"), report);
+	assert.match(readFileSync(join(dir, "outputs/.drafts/x-edited.md"), "utf8"), /99\.4/);
 	// An entry edited by hand is dropped, because its ID no longer matches its content.
 	const text = readFileSync(join(dir, ledger), "utf8");
 	assert.equal(parseLedger(text.replace("reaches 96.4%", "reaches 99.4%")).damaged.length, 1);

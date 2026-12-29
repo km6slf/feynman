@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -45,6 +45,14 @@ export function storedPages(id: string | undefined, cacheDir = cacheFolder()): {
 	} catch {
 		return [];
 	}
+}
+
+/** The raw text of all recent fetches and searches of this Feynman home, and of the page-search log. */
+export function readingRecord(cacheDir = cacheFolder(), log = searchLog()): string {
+	const read = (path: string) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+	let names: string[] = [];
+	try { names = readdirSync(cacheDir); } catch { /* Nothing has been fetched yet. */ }
+	return [log, ...names.map((name) => resolve(cacheDir, name))].map(read).join("\n");
 }
 
 /**

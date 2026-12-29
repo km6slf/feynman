@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, recalculate } from "./calculations.js";
-import { searchedTerms } from "./page-search.js";
+import { readingRecord, searchedTerms } from "./page-search.js";
 import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 
 export type Fact = {
@@ -192,7 +192,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (UNREPEATED.test(sentence)) unrepeated.add(row.line);
 				// In calculations a scaled amount replaces the bare one; per-share amounts keep both readings.
 				const inputs = ids.flatMap((id) => { const own = claimed.get(id)?.length ? claimed.get(id)! : quantities(facts.get(id)?.quote ?? ""); return own.flatMap((item) => { const scaled = withScale([item], facts.get(id)?.scale); return scaled.length && !item.value.includes(".") ? scaled : [item, ...scaled]; }); });
-				if (missing.length) recalculated.push({ ...row, ids, calculations: stated.filter((item) => missing.includes(item.text)).map((item) => recalculate(item, inputs)) });
+				if (missing.length) recalculated.push({ ...row, ids, calculations: stated.filter((item) => missing.includes(item.text)).map((item) => recalculate(item, inputs, sentence, stated)) });
 				continue;
 			}
 			if (OPEN_LABEL.test(sentence)) { if (missing.length || !ids.length) labelled.push({ ...row, ...(missing.length ? { figures: missing } : {}) }); continue; }
@@ -252,7 +252,7 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 		return { number: numbers.get(key)!, text: `${lead ? `${lead}. ` : ""}${named.title ?? "(untitled)"}. ${link(named.source)}`, list };
 	});
 	const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|");
-	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => calculations!.map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : "not reproduced from the cited facts"} | ${line} |`));
+	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => [...new Map(calculations!.map((item) => [item.figure, item])).values()].map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : "not reproduced from the cited facts"} | ${line} |`));
 	const evidence = ["# Evidence", "", "Each quote below was matched by code against text fetched from the source. The match shows that the source contains these words, not that the claim interprets them correctly.",
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
 			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}" | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
@@ -266,6 +266,24 @@ async function readLedger(path: string): Promise<string> {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
 		throw error;
 	}
+}
+
+/**
+ * Puts back a finished file that was edited after the check, and keeps the edited text in the drafts.
+ * Only files built in this session count, so a person can edit a report afterwards.
+ */
+export async function restoreBuiltFiles(cwd: string, built: Map<string, string>): Promise<string[]> {
+	const restored: string[] = [];
+	for (const [path, text] of built) {
+		const current = await readFile(path, "utf8").catch(() => undefined);
+		if (current === undefined || current === text) continue;
+		const drafts = resolve(cwd, "outputs", ".drafts");
+		await mkdir(drafts, { recursive: true });
+		await writeFile(resolve(drafts, basename(path).replace(/\.md$/, "-edited.md")), current);
+		await writeFile(path, text);
+		restored.push(path);
+	}
+	return restored;
 }
 
 /**
@@ -287,13 +305,42 @@ export async function returnUncheckedReports(cwd: string): Promise<string[]> {
 	return moved;
 }
 
+const REMOVED_ADDRESS = "(address removed: not opened or found in this run)";
+
+/** Addresses in a provenance file that occur in no source, note, plan or fetch of the run are inventions; they are taken out. */
+export async function removeInventedAddresses(cwd: string, sources: string[], record = readingRecord): Promise<{ path: string; removed: string[] }[]> {
+	const outputs = resolve(cwd, "outputs"), changed: { path: string; removed: string[] }[] = [];
+	const list = (dir: string) => readdir(dir).catch(() => [] as string[]);
+	let known: string | undefined;
+	for (const name of (await list(outputs)).filter((entry) => entry.endsWith(".provenance.md"))) {
+		const path = resolve(outputs, name), text = await readFile(path, "utf8");
+		const addresses = [...new Set((text.match(/https?:\/\/[^\s<>"'`|)\]]+/g) ?? []).map((address) => address.replace(/[.,;:*_]+$/, "")))];
+		if (!addresses.length) continue;
+		if (known === undefined) {
+			const files = (await Promise.all([".drafts", ".plans"].map(async (dir) => (await list(resolve(outputs, dir))).map((file) => resolve(outputs, dir, file))))).flat();
+			known = [sources.join("\n"), record(), ...await Promise.all(files.map((file) => readFile(file, "utf8").catch(() => "")))].join("\n");
+		}
+		const removed = addresses.filter((address) => !known!.includes(address.replace(/^https?:\/\/|\/+$/g, "")));
+		if (!removed.length) continue;
+		// The longest first, so that an address is not cut out of a longer one.
+		await writeFile(path, [...removed].sort((left, right) => right.length - left.length).reduce((rest, address) => rest.replaceAll(address, REMOVED_ADDRESS), text));
+		changed.push({ path, removed });
+	}
+	return changed;
+}
+
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
-	const texts = registerSourceCapture(pi);
+	const texts = registerSourceCapture(pi), built = new Map<string, string>();
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
 		const moved = await returnUncheckedReports(ctx.cwd).catch(() => []);
-		if (!moved.length) return undefined;
-		return { content: [...event.content, { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
+		const restored = await restoreBuiltFiles(ctx.cwd, built).catch(() => []);
+		const invented = await removeInventedAddresses(ctx.cwd, texts.sources()).catch(() => []);
+		const notes = invented.map(({ path, removed }) => `[Feynman] These addresses in ${path} were not opened or found in this run, so they were removed: ${removed.join(", ")}. Copy the addresses from the report's Sources list instead of writing them from memory.`);
+		if (restored.length) notes.push(`[Feynman] ${restored.join(" and ")} changed after the check, so the checked version was put back. Your version is in outputs/.drafts with a name that ends in -edited.md. Make the change in the cited draft and run feynman_fact_check with output again.`);
+		if (!moved.length && !notes.length) return undefined;
+		if (!moved.length) return { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] };
+		return { content: [...event.content, ...notes.map((text) => ({ type: "text" as const, text })), { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
 	});
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
@@ -356,6 +403,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				await mkdir(dirname(reportPath), { recursive: true });
 				await Promise.all([writeFile(reportPath, report), writeFile(evidencePath, evidence)]);
 				written.push(reportPath, evidencePath);
+				built.set(reportPath, report).set(evidencePath, evidence);
 			}
 			return reply({
 				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
@@ -366,9 +414,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
-					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Name the facts inside the label: (our calculation from [F1a2b3c], [F4d5e6f]). If it takes several steps, recalculate it with a tool and write (our calculation, not repeated by code: <formula>).",
+					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Write the facts and the formula inside the label, with the figures as the facts state them: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats that formula, with + − × ÷ and brackets. Only for what these cannot express, write (our calculation, not repeated by code: <formula>).",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
-					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts it comes from: (our calculation from [F1a2b3c], [F4d5e6f]). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
+					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),
 			});
 		},

@@ -75,6 +75,9 @@ function readConfigObject(path: string, label: string): { source: string; value:
 	return { source, value };
 }
 
+// A local model can think for minutes without output. With the short default, the lead took a working verifier for stuck and stopped it.
+const QUIET_MS = 600_000;
+
 function prepareSubagentDefaults(settingsPath: string) {
 	const path = join(dirname(settingsPath), "extensions", "subagent", "config.json");
 	const existing = existsSync(path) ? readConfigObject(path, "subagent config") : undefined;
@@ -87,11 +90,12 @@ function prepareSubagentDefaults(settingsPath: string) {
 	if (config.singleRunOutputBaseDir !== undefined && typeof config.singleRunOutputBaseDir !== "string") {
 		throw new Error(`Invalid subagent config at ${path}: singleRunOutputBaseDir must be a string. The file was not changed.`);
 	}
+	if (config.control !== undefined && !isRecord(config.control)) throw new Error(`Invalid subagent config at ${path}: control must be an object. The file was not changed.`);
 	const hasBom = existing?.source.startsWith("\uFEFF") ?? false;
-	if (missions.enabled !== undefined && config.fleetView !== undefined && config.asyncByDefault !== undefined && config.singleRunOutputBaseDir !== undefined) {
+	if (missions.enabled !== undefined && config.fleetView !== undefined && config.asyncByDefault !== undefined && config.singleRunOutputBaseDir !== undefined && config.control !== undefined) {
 		return hasBom && existing ? { path, original: existing.source, content: existing.source.slice(1) } : undefined;
 	}
-	const next = { ...config, missions: { ...missions, enabled: missions.enabled ?? false }, fleetView: config.fleetView ?? false, asyncByDefault: config.asyncByDefault ?? true, singleRunOutputBaseDir: config.singleRunOutputBaseDir ?? "." };
+	const next = { ...config, missions: { ...missions, enabled: missions.enabled ?? false }, fleetView: config.fleetView ?? false, asyncByDefault: config.asyncByDefault ?? true, singleRunOutputBaseDir: config.singleRunOutputBaseDir ?? ".", control: config.control ?? { needsAttentionAfterMs: QUIET_MS } };
 	return { path, original: existing?.source, content: `${JSON.stringify(next, null, 2)}\n` };
 }
 

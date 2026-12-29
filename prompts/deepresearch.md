@@ -96,7 +96,7 @@ Continue independent work after launch, then consume completion results before s
 
 Write the report yourself. Do not delegate synthesis.
 
-Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger.
+Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger. After a number you work out, write the formula: "(our calculation from [F1a2b3c]: 11,685 ÷ 10,383 − 1)". Work out ratios that you compare, such as margins, on the same basis for each side.
 
 Include:
 - Executive summary
@@ -131,11 +131,12 @@ Use this shape:
   "agent": "verifier",
   "async": true,
   "task": "Check every claim in outputs/.drafts/<slug>-draft.md against its source. The fact ledger is outputs/.drafts/<slug>-facts.jsonl; the research files outputs/.drafts/<slug>-research-*.md show where to look and are not evidence. Save a fact for each figure and main claim that has none. Remove a claim only under your removal rules, and list it in outputs/.drafts/<slug>-evidence.md. Write the complete document, with a fact ID after each claim, to outputs/.drafts/<slug>-cited.md, then run feynman_fact_check and feynman_citation_check as your instructions describe, and fix what they report.",
-  "output": "outputs/.drafts/<slug>-cited.md"
+  "output": "outputs/.drafts/<slug>-cited.md",
+  "timeoutMs": 3600000
 }
 ```
 
-Wait for the verifier's completion result before review, not merely the async launch receipt. Verify on disk that `outputs/.drafts/<slug>-cited.md` exists. If it is missing, use the returned output reference to find the cited file and copy it there.
+A silent verifier is usually thinking, not stuck: a local model can take 30 minutes. Do not stop it before its time limit, and do not do its work yourself while it runs. If it ends without the cited file, start it once more. Wait for the verifier's completion result before review, not merely the async launch receipt. Verify on disk that `outputs/.drafts/<slug>-cited.md` exists. If it is missing, use the returned output reference to find the cited file and copy it there.
 
 ## Step 6: Review
 
@@ -190,7 +191,7 @@ Do not copy it by hand: run `feynman_fact_check` to write it:
 { "path": "<final candidate>", "ledger": "outputs/.drafts/<slug>-facts.jsonl", "output": "outputs/<slug>.md" }
 ```
 
-It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". For a number you worked out, write "(our calculation from [F1a2b3c], [F4d5e6f])" with the facts it comes from; the check repeats it. Do not write the finished report yourself to get around the check.
+It writes the report with numbered citations and Sources, and `outputs/<slug>.evidence.md` with the quote behind each claim. It writes nothing while a figure has no matching fact. Fix the listed problems in the file with fact IDs, never in the finished report: save the missing fact, use the source's figure, or label a claim you cannot check with "(not checked against the full text)". For a number you worked out, write the facts and the formula, with the figures as the facts state them: "(our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1)"; the check repeats it. Do not edit the finished report or its evidence file; correct the file with fact IDs and build again. Do not write the finished report yourself to get around the check.
 
 Then run `feynman_citation_check` on the finished report against the draft:
 
@@ -200,7 +201,7 @@ Then run `feynman_citation_check` on the finished report against the draft:
 
 Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. For each item in `droppedSources` that the text still names and that exists, add it with its link under `## Also mentioned` in that file, so that no source is named without a link. Make corrections in the final candidate and build the report again. Use the `papers/` path for paper-style drafts.
 
-Write provenance next to it as `<slug>.provenance.md`:
+Write provenance next to it as `<slug>.provenance.md`. Copy addresses from the report's Sources list; never write them from memory:
 
 ```markdown
 # Provenance: [topic]
