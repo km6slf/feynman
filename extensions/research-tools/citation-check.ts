@@ -6,13 +6,14 @@ import { Type } from "typebox";
 
 import { testableScienceDatabases } from "./science-databases.js";
 import { arrayValue, formatText, recordValue, stringValue, withTimeout } from "./science-database-utils.js";
+import { sourceKey } from "./source-text.js";
 
 const MAX_DOI_LOOKUPS = 30;
 // When arXiv is down, the fallback indexes look up at most 10 IDs per call.
 const ARXIV_BATCH = 10;
 const MAX_URL_CHECKS = 40;
 const URL_TIMEOUT_MS = 15_000;
-const SOURCES_HEADING = /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b.*$/im;
+const SOURCES_HEADING = /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned)\b/i;
 const ARXIV_ID = /(?:arxiv\.org\/(?:abs|pdf|html)\/|alphaxiv\.org\/(?:abs|overview)\/|arxiv:\s*|10\.48550\/arxiv\.)(\d{4}\.\d{4,5})/i;
 const DOI = /\b10\.\d{4,9}\/[^\s"'<>[\]{}|,;`]+/;
 const LIST_ITEM = /^\s*(?:[-*+]|\[?\d+[.)\]])\s+/;
@@ -30,24 +31,25 @@ export function hasFullTitle(entry: string, title: string): boolean {
 	return wanted.length > 0 && words(entry).join("").includes(wanted);
 }
 
-function splitSources(markdown: string): { body: string; sources: string; firstSourceLine: number } {
-	const match = SOURCES_HEADING.exec(markdown);
-	if (!match) return { body: markdown, sources: "", firstSourceLine: 0 };
-	const rest = markdown.slice(match.index + match[0].length);
-	const nextHeading = /^#{1,6}\s/m.exec(rest);
-	const sources = nextHeading ? rest.slice(0, nextHeading.index) : rest;
-	return {
-		body: markdown.slice(0, match.index) + (nextHeading ? rest.slice(nextHeading.index) : ""),
-		sources,
-		firstSourceLine: markdown.slice(0, match.index + match[0].length).split("\n").length,
-	};
+/** Separates the source lists from the text. A report can have two: Sources, and Also mentioned. */
+function splitSources(markdown: string): { body: string; sources: { line: number; text: string }[] } {
+	const body: string[] = [], sources: { line: number; text: string }[] = [];
+	let inSources = false;
+	for (const [index, text] of markdown.split("\n").entries()) {
+		if (/^#{1,6}\s/.test(text)) {
+			inSources = SOURCES_HEADING.test(text);
+			if (inSources) continue;
+		}
+		if (inSources) sources.push({ line: index + 1, text });
+		else body.push(text);
+	}
+	return { body: body.join("\n"), sources };
 }
 
 export function parseSourceEntries(markdown: string): SourceEntry[] {
-	const { sources, firstSourceLine } = splitSources(markdown);
 	const entries: SourceEntry[] = [];
-	for (const [index, text] of sources.split("\n").entries()) {
-		if (LIST_ITEM.test(text)) entries.push({ line: firstSourceLine + index, text: text.trim(), urls: [], hasUrl: false });
+	for (const { line, text } of splitSources(markdown).sources) {
+		if (LIST_ITEM.test(text)) entries.push({ line, text: text.trim(), urls: [], hasUrl: false });
 		else if (text.trim() && /^\s+/.test(text) && entries.length) entries.at(-1)!.text += ` ${text.trim()}`;
 	}
 	return entries.map((entry) => {
@@ -136,6 +138,17 @@ export const droppedFigures = (baseline: string, current: string): { figures: st
 export const uncheckedFigures = (markdown: string, evidence: string): { figures: string[]; text: string }[] =>
 	figuresMissingFrom(evidence, markdown).map(([text, unchecked]) => ({ figures: unchecked, text }));
 
+/** Entries in the baseline's source lists that the current lists no longer hold, under any link or title. */
+export function droppedSources(baseline: string, current: string): string[] {
+	const titleWords = (text: string) => new Set(words(text.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^arxiv$/.test(word)));
+	const keys = (entry: SourceEntry) => [entry.arxivId, entry.doi?.toLowerCase(), ...entry.urls.map(sourceKey)].filter(Boolean);
+	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text }) => titleWords(text));
+	return parseSourceEntries(baseline).filter((entry) => {
+		const wanted = [...titleWords(entry.text)];
+		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => wanted.filter((word) => other.has(word)).length >= wanted.length * 0.6));
+	}).map(({ text }) => text.slice(0, 300));
+}
+
 function toRecord(value: unknown): SourceRecord | undefined {
 	const record = recordValue(value);
 	const title = stringValue(record.title);
@@ -204,6 +217,7 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
 	const deadUrls = linkProblems("dead"), notOpenedUrls = linkProblems("not_opened");
 	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
+	const lostSources = baseline === undefined ? [] : droppedSources(baseline, markdown);
 	const unchecked = evidence === undefined ? undefined : uncheckedFigures(markdown, evidence);
 	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length && !unchecked?.length;
 	return {
@@ -213,6 +227,7 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 		...(entries.length ? {} : { note: "No Sources or References list was found in this file, so no titles were checked." }),
 		titleProblems, notFound, deadUrls, notOpenedUrls, notChecked, missingUrl,
 		...(dropped ? { droppedFigures: dropped } : {}),
+		...(baseline === undefined ? {} : { droppedSources: lostSources }),
 		...(unchecked ? { uncheckedFigures: unchecked } : {}),
 		nextSteps: [
 			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper (likely where possiblyDifferentPaper is set), search for the cited title. If no such paper exists, remove the source and every claim that depends only on it."] : []),
@@ -222,6 +237,7 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or confirm it in another index."] : []),
 			...(missingUrl.length ? ["missingUrl: add the direct URL."] : []),
 			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it, or that the source does not exist. List every figure you leave out, with that reason, in the provenance file."] : []),
+			...(lostSources.length ? ["droppedSources: the draft listed these and this file does not. If the text still names one and you confirmed that it exists, list it with its link under a `## Also mentioned` heading. Leave out sources that do not exist or that nothing mentions."] : []),
 			...(unchecked?.length ? ["uncheckedFigures: the evidence file has no row for these figures. Open each source, copy the sentence that states the figure into the evidence file, and correct the artifact if the source says something else. Do not add a row without a quote from the source."] : []),
 		],
 	};
@@ -231,7 +247,7 @@ export function registerCitationCheckTool(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "feynman_citation_check",
 		label: "Citation Check",
-		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds identifiers and links that do not exist and sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. With evidence_path, also lists figures that have no row in the evidence file. Read-only.",
+		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds identifiers and links that do not exist and sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) and source that disappeared since that draft. With evidence_path, also lists figures that have no row in the evidence file. Read-only.",
 		promptSnippet: "Check source titles against arXiv and Crossref, and list figures lost since an earlier draft.",
 		parameters: Type.Object({
 			path: Type.String({ description: "Markdown file to check, relative to the workspace." }),

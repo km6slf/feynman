@@ -138,7 +138,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
 		const heading = /^#{1,6}\s+(.*)/.exec(line);
 		if (heading) { section = heading[1]!; continue; }
-		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|removed unsupported)/i.test(section)) continue;
+		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned|removed unsupported)/i.test(section)) continue;
 		for (const sentence of sentences(line)) {
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
 			const ids = tagsIn(sentence);

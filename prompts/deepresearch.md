@@ -193,7 +193,7 @@ Then run `feynman_citation_check` on the finished report against the draft:
 { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
 ```
 
-Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. Make corrections in the final candidate and build the report again. Use the `papers/` path for paper-style drafts.
+Fix every title problem and missing URL. For each `notFound`, `deadUrls`, or `possiblyDifferentPaper` item, find the real source or remove the source and every claim that depends only on it. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent, or that the source does not exist; list the figures you leave out, with the reason, in the provenance file. For each item in `droppedSources` that the text still names and that exists, add it with its link under `## Also mentioned` in that file, so that no source is named without a link. Make corrections in the final candidate and build the report again. Use the `papers/` path for paper-style drafts.
 
 Write provenance next to it as `<slug>.provenance.md`:
 

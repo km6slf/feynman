@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { checkCitations, droppedFigures, hasFullTitle, parseSourceEntries, registerCitationCheckTool, uncheckedFigures } from "../extensions/research-tools/citation-check.js";
+import { checkCitations, droppedFigures, droppedSources, hasFullTitle, parseSourceEntries, registerCitationCheckTool, uncheckedFigures } from "../extensions/research-tools/citation-check.js";
 import { setArxivRetryDelayForTests } from "../extensions/research-tools/science-database-arxiv.js";
 
 const originalFetch = globalThis.fetch;
@@ -179,4 +179,11 @@ test("a source that cannot be shown to exist is removed, not kept with a caveat"
 	assert.match(readFileSync(".feynman/agents/verifier.md", "utf8"), /`no such source`: remove the source and every claim/);
 	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /cannot be shown to exist must be removed/);
 	for (const name of ["lit", "deepresearch"]) assert.match(readFileSync(`prompts/${name}.md`, "utf8"), /remove the source and every claim that depends only on it/);
+});
+
+test("sources that a report loses are listed, unless they moved to another link or list", () => {
+	const draft = "SpecCoT helps.\n\n## Sources\n1. SpecCoT step-level speculation. https://aclanthology.org/a.pdf\n2. Kinetics: Rethinking Test-Time Scaling Laws. https://proceedings.neurips.cc/x\n3. Scaling Laws. arXiv:2408.00724v2\n4. Chinchilla. https://arxiv.org/abs/2203.15556\n";
+	const report = "SpecCoT helps.\n\n## Also mentioned\n\nNo finding relies on these.\n\n- Chinchilla. https://arxiv.org/pdf/2203.15556\n\n## Sources\n\n1. Sadhukhan et al. Kinetics: Rethinking Test-Time Scaling Laws. https://arxiv.org/abs/2506.05333\n2. Wu. https://arxiv.org/abs/2408.00724\n";
+	assert.deepEqual(droppedSources(draft, report), ["1. SpecCoT step-level speculation. https://aclanthology.org/a.pdf"]);
+	assert.deepEqual(parseSourceEntries(report).map(({ line, arxivId }) => [line, arxivId]), [[7, "2203.15556"], [11, "2506.05333"], [12, "2408.00724"]]);
 });

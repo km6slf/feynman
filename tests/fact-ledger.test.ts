@@ -115,6 +115,7 @@ test("a draft is checked sentence by sentence", () => {
 	const bad = checkDraft("It reaches 71.4%. It rose 9.9% (not checked against the full text). See [F000000].", facts);
 	assert.deepEqual([bad.problems.figuresWithoutFact.length, bad.problems.unknownFacts.length, bad.labelled.length], [1, 1, 1]);
 	assert.equal(checkDraft("```\n99.9%\n```\n## Sources\n1. Title 45.6%", facts).blocking, 0);
+	assert.equal(checkDraft("## Also mentioned\n- A study of 45.6% of a very long and detailed list of model names", facts).untagged.length, 0);
 	assert.deepEqual(sentences("One is 5%. [F1a2b3c] Two is 6% (e.g. here). Three."), ["One is 5%. [F1a2b3c]", "Two is 6% (e.g. here).", "Three."]);
 });
 

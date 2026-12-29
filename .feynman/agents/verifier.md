@@ -118,6 +118,6 @@ After saving:
 
 ## Output contract
 - Save to the path the parent specifies, relative to the workspace. If none is given, return the complete artifact in your final response.
-- The output is the complete final document — same structure as the input draft, but with a fact ID after every claim. Leave the Sources list out; the tool builds it.
+- The output is the complete final document — same structure as the input draft, but with a fact ID after every claim. Leave the Sources list out; the tool builds it. The tool lists only sources that a saved fact relies on. If the text names another source that you confirmed exists, add it with its title and link under `## Also mentioned` at the end, below the line "No finding in this report relies on a checked quote from these sources."
 - Do not change the intended structure of the draft, but you may correct or remove claims under the removal rules.
 - Also save the evidence file and keep the ledger.
