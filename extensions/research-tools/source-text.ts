@@ -56,11 +56,49 @@ export function comparable(text: string): { value: string; positions: number[] }
 	return { value, positions };
 }
 
+/**
+ * arXiv HTML pages give each formula twice, as text and as LaTeX: "+0.67+0.67 points", "±5\\pm 5".
+ * Keeps one of two adjacent copies. A copy has to be a whole number or formula, so 1010 stays 1010.
+ */
+function withoutFormulaCopies(text: string): { value: string; positions: number[] } {
+	const raw = text.replace(/\\(?!times)[a-zA-Z]+/g, (command) => " ".repeat(command.length));
+	const { value, positions } = comparable(raw);
+	const digit = (char: string | undefined) => /\d/.test(char ?? "");
+	const copyLength = (start: number): number => {
+		if (digit(value[start]) && /[\d.]/.test(value[start - 1] ?? "") && positions[start - 1]! >= positions[start]! - 1) return 0;
+		for (let size = Math.min(80, Math.floor((value.length - start) / 2)); size > 0; size -= 1) {
+			const second = start + size, end = second + size;
+			if (value[start] !== value[second] || value.slice(start, second) !== value.slice(second, end) || !/\d/.test(value.slice(start, second))) continue;
+			const between = text.slice(positions[second - 1]! + 1, positions[second]!);
+			const latex = between.includes("\\");
+			if (!latex && (size < 2 || /[\s/:.–]/.test(between) || between.includes("-") && !/[−-]/.test(text[positions[start]! - 1] ?? ""))) continue;
+			if (!between && digit(value[second - 1]) && digit(value[second])) continue;
+			if (digit(value[end - 1]) && digit(value[end]) && positions[end] === positions[end - 1]! + 1) continue;
+			return size;
+		}
+		return 0;
+	};
+	let kept = "";
+	const keptPositions: number[] = [];
+	for (let index = 0; index < value.length;) {
+		const size = copyLength(index);
+		const until = index + (size || 1);
+		kept += value.slice(index, until);
+		keptPositions.push(...positions.slice(index, until));
+		index = until + size;
+	}
+	return { value: kept, positions: keptPositions };
+}
+
 /** Finds a quote in text. An ellipsis may stand for omitted words; every part must appear, in order. */
 export function findQuote(text: string, quote: string): { start: number; end: number } | undefined {
-	const parts = quote.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/).map((part) => comparable(part).value).filter(Boolean);
+	return findParts(text, quote, comparable) ?? (/\d/.test(quote) ? findParts(text, quote, withoutFormulaCopies) : undefined);
+}
+
+function findParts(text: string, quote: string, read: typeof comparable): { start: number; end: number } | undefined {
+	const parts = quote.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/).map((part) => read(part).value).filter(Boolean);
 	if (!parts.length || (parts.length > 1 && parts.some((part) => part.length < 12))) return undefined;
-	const { value, positions } = comparable(text);
+	const { value, positions } = read(text);
 	let from = 0, start = -1, end = -1;
 	for (const part of parts) {
 		const at = findWhole(value, part, from);

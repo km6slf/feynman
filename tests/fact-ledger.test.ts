@@ -51,6 +51,19 @@ test("a claim must use the figures, scale and currency of its quote", () => {
 	assert.match(problem(save(texts, "Revenue rose 8%", "Revenue rose 8%", PAPER)), /too short|not in the text/);
 });
 
+test("a formula that a page gives twice can be quoted once, and numbers stay whole", () => {
+	const text = "four forced Waits change accuracy by +0.67+0.67 points (95% CI \\[−0.67,+2.00\\]\\[-0.67,\\\\,+2.00\\]) for 28% more thinking tokens: within a pre-specified ±5\\pm 5\\-point margin (exact p=0.50p=0.50), and none of 42 is significant";
+	assert.ok(findQuote(text, "change accuracy by +0.67 points (95% CI [−0.67, +2.00]) for 28% more thinking tokens"));
+	assert.ok(findQuote(text, "accuracy by +0.67+0.67 points (95% CI [−0.67,+2.00]) for 28% more"));
+	assert.ok(findQuote(text, "within a pre-specified ±5-point margin (exact p=0.50), and none of 42 is significant"));
+	assert.equal(findQuote(text, "change accuracy by +0.76 points (95% CI [−0.67, +2.00])"), undefined);
+	assert.equal(findQuote("it needed 1010 samples and 6767 tokens", "it needed 10 samples and 67 tokens"), undefined);
+	assert.equal(findQuote("the vote was split 50/50 among users", "the vote was split 50 among users"), undefined);
+	assert.equal(findQuote("scores of 10.67+0.67 points were seen", "scores of 10.67 points were seen"), undefined);
+	assert.equal(findQuote("scores of 0.67+0.675 points were seen", "scores of 0.67 points were seen"), undefined);
+	assert.equal(findQuote("accuracy was 25 25 in both columns", "accuracy was 25 in both columns"), undefined);
+});
+
 test("the same amount written with another scale is the same figure", () => {
 	const texts = opened(page(PAPER, "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion."));
 	const quote = "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion.";
