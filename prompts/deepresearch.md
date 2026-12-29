@@ -31,6 +31,8 @@ Create `outputs/.plans/<slug>.md` immediately. The plan must include:
 - Verification log
 - Decision log
 
+When the topic asks for the latest or most recent period, find out which periods are published before you fix them in the plan: search for the newest filing or release of each company or body, and compare its date with today's date. A company's fiscal year can end in any month.
+
 Make the scale decision before assigning owners in the plan. If the topic is a narrow "what is X" explainer, the plan must use lead-owned direct search tasks only; do not allocate researcher subagents in the task ledger.
 
 After writing the plan, summarize it in a few lines and continue immediately in the same turn with the next tool call; never end a turn with a message that only announces what you will do next. Stop for confirmation only when the user explicitly asked to review the plan first; then ask `Proceed with this deep research plan? Reply "yes" to continue, or tell me what to change.`, and if they request changes, update `outputs/.plans/<slug>.md` before asking again.
@@ -40,6 +42,8 @@ After writing the plan, summarize it in a few lines and continue immediately in 
 Use direct search for:
 - Single fact or narrow question, including "what is X" explainers
 - Work you can answer with 3-10 tool calls
+
+Direct search changes only who gathers the evidence. The `verifier` and `reviewer` still run for every comparison, survey, recommendation, and anything a reader may act on, such as investment, business, health, legal, or safety questions. Only a single fact or a "what is X" explainer may skip them. Write in the plan which of the two applies.
 
 For "what is X" explainer topics, you MUST NOT spawn researcher subagents unless the user explicitly asks for comprehensive coverage, current landscape, benchmarks, or production deployment.
 Do not inflate a simple explainer into a multi-agent survey.
@@ -111,13 +115,13 @@ Before citation, sweep the draft:
 
 ## Step 5: Cite
 
-If direct search/no researcher subagents was chosen:
+Only for a single fact or a "what is X" explainer:
 - Do citation yourself.
 - Verify reachable HTML/doc URLs with available fetch/search tools.
 - Save a fact for each figure and main claim that has none, then write `outputs/.drafts/<slug>-cited.md` with a fact ID after each claim.
-- Do not spawn the `verifier` subagent for simple direct-search runs.
+- Do not spawn the `verifier` subagent.
 
-If you ran any `researcher` in Step 3, you are not in direct mode, whoever wrote the draft: run the `verifier` agent after the draft exists. This step is mandatory and must complete before any reviewer runs. Do not run the `verifier` and `reviewer` in the same parallel `subagent` call.
+For everything else, whoever gathered the evidence or wrote the draft, run the `verifier` agent after the draft exists. This step is mandatory and must complete before any reviewer runs. Do not run the `verifier` and `reviewer` in the same parallel `subagent` call.
 
 Use this shape:
 
@@ -134,13 +138,13 @@ Wait for the verifier's completion result before review, not merely the async la
 
 ## Step 6: Review
 
-If direct search/no researcher subagents was chosen:
+Only for a single fact or a "what is X" explainer:
 - Review the cited draft yourself.
 - Write `outputs/.drafts/<slug>-verification.md` with FATAL / MAJOR / MINOR findings and the checks performed.
 - Fix FATAL issues before delivery.
-- Do not spawn the `reviewer` subagent for simple direct-search runs.
+- Do not spawn the `reviewer` subagent.
 
-If you ran any `researcher` in Step 3, run the `reviewer` agent once `outputs/.drafts/<slug>-cited.md` exists. Your own review does not replace it: do not write `outputs/.drafts/<slug>-verification.md` yourself.
+For everything else, run the `reviewer` agent once `outputs/.drafts/<slug>-cited.md` exists. Your own review does not replace it: do not write `outputs/.drafts/<slug>-verification.md` yourself.
 
 Use this shape:
 

@@ -32,6 +32,11 @@ function decode(text: string): string {
 	try { return decodeURIComponent(text); } catch { return text; }
 }
 
+const HTML_TAG = /<\/?(?:table|t[rdh]|tbody|thead|tfoot|col|colgroup|font|span|div|p|br|hr|b|i|u|a|em|strong|su[bp]|img|[uo]l|li|h[1-6])(?:\s+[a-z-]+=[^<>]*|\s*)\/?>/gi;
+
+/** Blanks the HTML that some pages keep around table cells, without moving the text. */
+export const withoutTags = (text: string): string => text.replace(HTML_TAG, (tag) => " ".repeat(tag.length));
+
 /**
  * Text reduced to letters, digits, and the marks that change a number, with the position of each
  * kept character. Quotes then match across line wraps, Markdown, LaTeX and typographic marks.
@@ -39,7 +44,7 @@ function decode(text: string): string {
 export function comparable(text: string): { value: string; positions: number[] } {
 	let value = "";
 	const positions: number[] = [];
-	const source = text.replace(/\\times/g, "×     ").replace(/\]\((?:https?:|\/|#)[^)\s]*\)/g, (link) => " ".repeat(link.length));
+	const source = withoutTags(text).replace(/\\times/g, "×     ").replace(/\]\((?:https?:|\/|#)[^)\s]*\)/g, (link) => " ".repeat(link.length));
 	for (let index = 0; index < source.length; index += 1) {
 		const code = source.codePointAt(index)!;
 		const char = String.fromCodePoint(code);

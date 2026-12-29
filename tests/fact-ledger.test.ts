@@ -84,6 +84,18 @@ test("calculations are repeated from the cited facts, and wrong ones block the r
 	assert.match(evidence, /## Our calculations[\s\S]*\| 3\.93 % \| \$11,685 million ÷ \$297\.2 billion \| 1 \|/);
 });
 
+test("a filing's table row can be quoted as plain text, in the scale of its heading", () => {
+	const cells = (...values: string[]) => `<tr>${values.map((value) => `<td colspan="3"><font>${value}</font></td><td></td>`).join("")}</tr>`;
+	const texts = opened(page(PAPER, `Shares in thousands: 443,000. (dollars</font> in millions, except per share data) ${cells("Operating income", "3,341", "10,383", "9,285")}${cells("E-commerce", "13.6%", "16.1%")} where p<0.05 and q>3`));
+	const row = "Operating income 3,341 10,383 9,285";
+	assert.equal(fact(save(texts, "Operating income was $10.383B vs $9,285 million", row, PAPER)).quote, row);
+	assert.match(problem(save(texts, "Operating income was $10.383 million", row, PAPER)), /does not state/);
+	assert.match(problem(save(texts, "Operating income was $10.4 trillion", row, PAPER)), /does not state/);
+	fact(save(texts, "E-commerce rose 16.1%", "E-commerce 13.6% 16.1%", PAPER));
+	assert.match(problem(save(texts, "E-commerce rose 16.1%", "E-commerce 13.6% 13.9% 16.1%", PAPER)), /not in the text/);
+	fact(save(texts, "The result held at p<0.05", "where p<0.05 and q>3", PAPER));
+});
+
 test("a file name gives way to the title printed in the document", () => {
 	const quote = "Net sales increased 10.1 percent, to $297.2 billion.", text = `Costco Wholesale Corporation Reports Fourth Quarter Results. ${quote}`;
 	const title = (pageTitle: string, given: string) => fact(checkFact(opened(page(PAPER, text, { title: pageTitle })), { claim: "Net sales rose 10.1%", quote, source: PAPER, title: given })).title;

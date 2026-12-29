@@ -7,7 +7,7 @@ import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, recalculate } from "./calculations.js";
-import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts } from "./source-text.js";
+import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
@@ -34,12 +34,16 @@ const UNITS: [RegExp, string][] = [
 	[/^(?:trillion|tn)\b/i, "t"], [/^(?:billion|bn)\b/i, "b"], [/^(?:million|mn)\b/i, "m"], [/^thousand\b/i, "k"], [/^[BMKTbmkt](?![\p{L}\p{N}])/u, ""],
 ];
 
-/** Tables in filings often arrive as raw HTML. */
-const stripTags = (text: string): string => text.replace(/<\/?[a-z][^<>]*>/gi, " ");
+/** The scale that a table states once in its heading, such as "(amounts in millions)", at a place in the text. */
+function tableScale(text: string, at: number): string {
+	const stated = [...withoutTags(text).matchAll(/\bin\s+(thousands|millions|billions)\b/gi)].map((match) => ({ index: match.index, unit: match[1]![0]!.toLowerCase().replace("t", "k") }));
+	const before = stated.filter(({ index }) => index < at).at(-1);
+	return before?.unit ?? (new Set(stated.map(({ unit }) => unit)).size === 1 ? stated[0]!.unit : "");
+}
 
 /** Numbers with their scale and currency, so that $4.2 million is not taken for $4.2 billion. */
 export function quantities(text: string): Quantity[] {
-	const clean = stripTags(text).replace(/https?:\/\/\S+/g, " ").replace(/\b(?:10|8|6|20|40)-[KQF]\b/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?|(?<![\d.,$€£])\d{2}(?:0[1-9]|1[0-2])\.\d{5}(?:v\d+)?(?![\d%])/gi, " ")
+	const clean = withoutTags(text).replace(/https?:\/\/\S+/g, " ").replace(/\b(?:10|8|6|20|40)-[KQF]\b/g, " ").replace(FACT_TAG, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?|(?<![\d.,$€£])\d{2}(?:0[1-9]|1[0-2])\.\d{5}(?:v\d+)?(?![\d%])/gi, " ")
 		.replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×").replace(/\\([%$])/g, "$1");
 	return [...clean.matchAll(/(?<![\p{L}\p{N}.])([$€£¥])?\s?(\d+(?:,\d{3})*(?:\.\d+)?)/gu)].map((match) => {
 		const rest = clean.slice(match.index + match[0].length).replace(/^[\s$*_-]{0,2}/, "");
@@ -88,11 +92,13 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 			? "The quote is not in the text read from this source so far. Copy the sentence exactly, or find it with get_search_content and findText. If the source does not say it, do not save it."
 			: "No text from this source has been read in this session. Open it with fetch_content (then get_search_content if you fetched several urls), or look up its record, and save the fact again. Search result pages, summaries and research notes do not count." };
 	}
-	const known = quantities(quote), stated = quantities(claim);
+	const scale = tableScale(hit.entry.text, hit.at.start), inQuote = quantities(quote);
+	// "10,383" in a table headed "in millions" also supports "$10.383 billion".
+	const known = [...inQuote, ...(scale ? inQuote.filter((item) => !item.unit).map((item) => ({ ...item, unit: scale })) : [])], stated = quantities(claim);
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
 	const { entry, at } = hit;
-	const text = stripTags(quote).replace(/\s+/g, " ").trim();
+	const text = withoutTags(quote).replace(/\s+/g, " ").trim();
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
@@ -104,7 +110,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
 		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
-		context: stripTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
+		context: withoutTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
 		text_sha256: createHash("sha256").update(entry.text).digest("hex"), checked_at: new Date().toISOString(),
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
