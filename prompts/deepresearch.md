@@ -100,7 +100,10 @@ Include:
 
 Before citation, sweep the draft:
 - Every critical claim, number, figure, table, or benchmark must map to a source URL, research note, raw artifact path, or command/script output.
-- Remove or downgrade unsupported claims.
+- Remove a claim only when its source contradicts it or its full text does not contain it. A detail missing from the abstract, or a source you could not open, is not grounds for removal; mark it as not checked.
+- Keep supported figures exact.
+- Give each paper in Sources its full official title and URL.
+- Do not change the draft file after this step; delivery compares against it.
 - Mark inferences as inferences.
 
 ## Step 5: Cite
@@ -119,7 +122,7 @@ Use this shape:
 {
   "agent": "verifier",
   "async": true,
-  "task": "Add inline citations to outputs/.drafts/<slug>-draft.md using the research files as source material. Verify every URL. Write the complete cited brief to outputs/.drafts/<slug>-cited.md.",
+  "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and fix what it reports.",
   "output": "outputs/.drafts/<slug>-cited.md"
 }
 ```
@@ -142,12 +145,12 @@ Use this shape:
 {
   "agent": "reviewer",
   "async": true,
-  "task": "Verify outputs/.drafts/<slug>-cited.md. Flag unsupported claims, logical gaps, single-source critical claims, and overstated confidence. This is a verification pass, not a peer review.",
+  "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
   "output": "outputs/.drafts/<slug>-verification.md"
 }
 ```
 
-Consume the review completion result and locate its returned output before proceeding. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
+Consume the review completion result and locate its returned output before proceeding. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it. If the reviewer flags FATAL issues, fix them before delivery and run one more review pass. Note MAJOR issues in Open Questions. Accept MINOR issues.
 
 When applying reviewer fixes, do not issue one giant `edit` tool call with many replacements. Use small localized edits only for 1-3 simple corrections. For section rewrites, table rewrites, or more than 3 substantive fixes, read the cited draft and write a corrected full file to `outputs/.drafts/<slug>-revised.md` instead.
 
@@ -158,6 +161,14 @@ The final candidate is `outputs/.drafts/<slug>-revised.md` if it exists; otherwi
 Copy the final candidate to:
 - `papers/<slug>.md` for paper-style drafts
 - `outputs/<slug>.md` for everything else
+
+Then run `feynman_citation_check` on the final file against the draft:
+
+```json
+{ "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
+```
+
+Fix every title problem and missing URL. Restore every dropped figure unless the evidence file (or, in direct mode, your own check of the full source) shows it is contradicted or absent; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing. Use the `papers/` path for paper-style drafts.
 
 Write provenance next to it as `<slug>.provenance.md`:
 
@@ -170,6 +181,7 @@ Write provenance next to it as `<slug>.provenance.md`:
 - **Sources accepted:** [count and/or list]
 - **Sources rejected:** [dead, unverifiable, or removed]
 - **Verification:** [PASS / PASS WITH NOTES / BLOCKED]
+- **Figures dropped since the draft:** [none, or each figure with its reason]
 - **Plan:** outputs/.plans/<slug>.md
 - **Research files:** [files used]
 ```

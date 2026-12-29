@@ -75,15 +75,16 @@ Use `hf_dataset_info` for Hugging Face dataset cards, features, splits, tags, an
 
 ### Findings
 
-Write findings using inline source references: `[1]`, `[2]`, etc. Every factual claim must cite at least one source by number.
+Write findings using inline source references: `[1]`, `[2]`, etc. Every factual claim must cite at least one source by number. For each figure a conclusion depends on, include the exact source sentence in quotation marks and say whether you read it in the abstract or the full text.
 
 When a claim is an inference rather than a directly stated source claim, label it as an inference in the prose.
 
 ### Sources
 
 Numbered list matching the evidence table:
-1. Author/Title — URL
-2. Author/Title — URL
+1. First author et al., year. Full official title. Venue. URL
+
+Copy the title in full from the index record or the paper. Do not shorten it or give only the method's name. Leave the venue out if you have not seen it stated.
 
 ## Context hygiene
 - Write findings to the output file progressively. Do not accumulate returned page text in your working memory — extract what you need, write it to file, move on.

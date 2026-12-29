@@ -1,0 +1,188 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+import { testableScienceDatabases } from "./science-databases.js";
+import { arrayValue, formatText, recordValue, stringValue } from "./science-database-utils.js";
+
+const MAX_DOI_LOOKUPS = 30;
+// When arXiv is down, the fallback indexes look up at most 10 IDs per call.
+const ARXIV_BATCH = 10;
+const SOURCES_HEADING = /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b.*$/im;
+const ARXIV_ID = /(?:arxiv\.org\/(?:abs|pdf|html)\/|alphaxiv\.org\/(?:abs|overview)\/|arxiv:\s*|10\.48550\/arxiv\.)(\d{4}\.\d{4,5})/i;
+const DOI = /\b10\.\d{4,9}\/[^\s"'<>[\]{}|,;`]+/;
+const LIST_ITEM = /^\s*(?:[-*+]|\[?\d+[.)\]])\s+/;
+
+type SourceRecord = { title: string; authors: string[]; year?: string };
+type Lookup = SourceRecord | "not_found" | "lookup_failed";
+export type SourceEntry = { line: number; text: string; arxivId?: string; doi?: string; hasUrl: boolean };
+
+const words = (text: string): string[] =>
+	text.replace(/<[^>]+>/g, " ").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** A title counts as complete only when all of its words appear in order. */
+export function hasFullTitle(entry: string, title: string): boolean {
+	const wanted = words(title).join("");
+	return wanted.length > 0 && words(entry).join("").includes(wanted);
+}
+
+function splitSources(markdown: string): { body: string; sources: string; firstSourceLine: number } {
+	const match = SOURCES_HEADING.exec(markdown);
+	if (!match) return { body: markdown, sources: "", firstSourceLine: 0 };
+	const rest = markdown.slice(match.index + match[0].length);
+	const nextHeading = /^#{1,6}\s/m.exec(rest);
+	const sources = nextHeading ? rest.slice(0, nextHeading.index) : rest;
+	return {
+		body: markdown.slice(0, match.index) + (nextHeading ? rest.slice(nextHeading.index) : ""),
+		sources,
+		firstSourceLine: markdown.slice(0, match.index + match[0].length).split("\n").length,
+	};
+}
+
+export function parseSourceEntries(markdown: string): SourceEntry[] {
+	const { sources, firstSourceLine } = splitSources(markdown);
+	const entries: SourceEntry[] = [];
+	for (const [index, text] of sources.split("\n").entries()) {
+		if (LIST_ITEM.test(text)) entries.push({ line: firstSourceLine + index, text: text.trim(), hasUrl: false });
+		else if (text.trim() && /^\s+/.test(text) && entries.length) entries.at(-1)!.text += ` ${text.trim()}`;
+	}
+	return entries.map((entry) => {
+		const arxivId = ARXIV_ID.exec(entry.text)?.[1];
+		let doi = arxivId ? undefined : DOI.exec(entry.text)?.[0].replace(/[.*_:]+$/, "");
+		// Keep balanced parentheses, which are legal in DOIs, but drop a Markdown link's closing one.
+		while (doi?.endsWith(")") && doi.split(")").length > doi.split("(").length) doi = doi.slice(0, -1);
+		return { ...entry, arxivId, doi, hasUrl: /https?:\/\//i.test(entry.text) || Boolean(arxivId ?? doi) };
+	});
+}
+
+// Percentages, decimals, multipliers, model sizes and other counts. Bare integers below 100 and
+// years are skipped: they are mostly list numbers, dates and prose.
+const FIGURE = /(?<![\p{L}\p{N}.])(\d[\d,]*(?:\.\d+)?)\s?(%|\\?%|×|x(?![\p{L}\p{N}])|[BMKbkm](?![\p{L}\p{N}]))?/gu;
+
+export function figures(markdown: string): Map<string, string> {
+	const found = new Map<string, string>();
+	const text = splitSources(markdown).body.replace(/https?:\/\/\S+/g, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ").replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×");
+	for (const line of text.split("\n")) {
+		for (const match of line.matchAll(FIGURE)) {
+			const value = match[1]!.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+			const unit = (match[2] ?? "").replace("\\", "").replace("×", "x").toLowerCase();
+			if (!unit && !value.includes(".") && (Number(value) < 100 || /^(?:19|20)\d\d$/.test(value))) continue;
+			const key = `${value}${unit}`;
+			if (!found.has(key)) found.set(key, line.trim().slice(0, 300));
+		}
+	}
+	return found;
+}
+
+/** Figures the baseline states that the current file no longer contains, grouped by baseline line. */
+export function droppedFigures(baseline: string, current: string): { figures: string[]; baselineText: string }[] {
+	const kept = figures(current);
+	// "50.0%" in a table header column and "50.0" in a cell are the same figure.
+	const keptValues = new Set([...kept.keys()].map((key) => key.replace(/[^\d.]+$/, "")));
+	const byLine = new Map<string, string[]>();
+	for (const [key, line] of figures(baseline)) {
+		if (kept.has(key) || keptValues.has(key.replace(/[^\d.]+$/, ""))) continue;
+		byLine.set(line, [...(byLine.get(line) ?? []), key]);
+	}
+	return [...byLine].map(([baselineText, dropped]) => ({ figures: dropped, baselineText }));
+}
+
+function toRecord(value: unknown): SourceRecord | undefined {
+	const record = recordValue(value);
+	const title = stringValue(record.title);
+	if (!title) return undefined;
+	const year = [record.published, record.publicationDate, record.year, record.publicationYear].map((item) => String(item ?? "").slice(0, 4)).find((item) => /^\d{4}$/.test(item));
+	return { title, authors: arrayValue(record.authors).map((author) => stringValue(author) ?? stringValue(recordValue(author).name)).filter((name): name is string => Boolean(name)).slice(0, 3), ...(year ? { year } : {}) };
+}
+
+async function lookUpArxiv(ids: string[]): Promise<Map<string, Lookup>> {
+	const found = new Map<string, Lookup>();
+	for (let start = 0; start < ids.length; start += ARXIV_BATCH) {
+		const batch = ids.slice(start, start + ARXIV_BATCH);
+		try {
+			const result = await testableScienceDatabases.scienceDatabaseSearch({ source: "arxiv", query: batch.join(",") });
+			const missing = new Set(arrayValue(result.not_found).map((id) => String(id).replace(/v\d+$/, "")));
+			for (const item of arrayValue(result.results)) {
+				// Fallback indexes carry the arXiv ID in other fields, so match on any of them.
+				const id = batch.find((candidate) => JSON.stringify(item).includes(candidate));
+				const record = toRecord(item);
+				if (id && record) found.set(id, record);
+			}
+			// Only arXiv itself can say that an arXiv ID does not exist.
+			for (const id of batch) if (!found.has(id)) found.set(id, missing.has(id) && result.source === "arxiv" ? "not_found" : "lookup_failed");
+		} catch {
+			for (const id of batch) found.set(id, "lookup_failed");
+		}
+	}
+	return found;
+}
+
+async function lookUpDois(dois: string[]): Promise<Map<string, Lookup>> {
+	const found = new Map<string, Lookup>();
+	for (const [index, doi] of dois.entries()) {
+		if (index >= MAX_DOI_LOOKUPS) { found.set(doi, "lookup_failed"); continue; }
+		try {
+			const result = await testableScienceDatabases.scienceDatabaseSearch({ source: "crossref", query: doi });
+			found.set(doi, toRecord(arrayValue(result.results)[0]) ?? "not_found");
+		} catch {
+			found.set(doi, "lookup_failed");
+		}
+	}
+	return found;
+}
+
+export async function checkCitations(markdown: string, baseline?: string): Promise<Record<string, unknown>> {
+	const entries = parseSourceEntries(markdown);
+	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
+	const [arxiv, dois] = await Promise.all([lookUpArxiv(unique(entries.map((e) => e.arxivId))), lookUpDois(unique(entries.map((e) => e.doi)))]);
+	const titleProblems: Record<string, unknown>[] = [], notFound: Record<string, unknown>[] = [], notChecked: Record<string, unknown>[] = [];
+	let matched = 0;
+	for (const entry of entries) {
+		const id = entry.arxivId ? `arXiv:${entry.arxivId}` : entry.doi;
+		if (!id) continue;
+		const record = entry.arxivId ? arxiv.get(entry.arxivId) : dois.get(entry.doi!);
+		const row = { line: entry.line, id, entry: entry.text };
+		if (record === "not_found") notFound.push(row);
+		else if (!record || record === "lookup_failed") notChecked.push(row);
+		else if (hasFullTitle(entry.text, record.title)) matched += 1;
+		else titleProblems.push({ ...row, officialTitle: record.title, officialAuthors: record.authors, officialYear: record.year });
+	}
+	const missingUrl = entries.filter((entry) => !entry.hasUrl).map(({ line, text }) => ({ line, entry: text }));
+	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
+	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !dropped?.length;
+	return {
+		ok,
+		sourcesListed: entries.length,
+		titlesMatched: matched,
+		...(entries.length ? {} : { note: "No Sources or References list was found in this file, so no titles were checked." }),
+		titleProblems, notFound, notChecked, missingUrl,
+		...(dropped ? { droppedFigures: dropped } : {}),
+		nextSteps: [
+			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper, the identifier is wrong: find the right one."] : []),
+			...(notFound.length ? ["notFound: the identifier does not exist. Correct it."] : []),
+			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or record it as not checked."] : []),
+			...(missingUrl.length ? ["missingUrl: add the direct URL."] : []),
+			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it. List every figure you leave out, with that reason, in the provenance file."] : []),
+		],
+	};
+}
+
+export function registerCitationCheckTool(pi: ExtensionAPI): void {
+	pi.registerTool({
+		name: "feynman_citation_check",
+		label: "Citation Check",
+		description: "Check a Markdown research artifact on disk. Compares every arXiv and DOI entry in its Sources list with the official title, finds sources without a URL, and, when given the earlier draft as baseline_path, lists every figure (percentages, multipliers, sizes, scores) that disappeared since that draft. Read-only.",
+		promptSnippet: "Check source titles against arXiv and Crossref, and list figures lost since an earlier draft.",
+		parameters: Type.Object({
+			path: Type.String({ description: "Markdown file to check, relative to the workspace." }),
+			baseline_path: Type.Optional(Type.String({ description: "Earlier draft to compare figures with, such as outputs/.drafts/<slug>-draft.md." })),
+		}),
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			const read = (path: string) => readFile(resolve(ctx?.cwd ?? process.cwd(), path), "utf8");
+			const result = await checkCitations(await read(params.path), params.baseline_path ? await read(params.baseline_path) : undefined);
+			return { content: [{ type: "text", text: formatText(result) }], details: result };
+		},
+	});
+}

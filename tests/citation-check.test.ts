@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+
+import { checkCitations, droppedFigures, hasFullTitle, parseSourceEntries, registerCitationCheckTool } from "../extensions/research-tools/citation-check.js";
+import { setArxivRetryDelayForTests } from "../extensions/research-tools/science-database-arxiv.js";
+
+const originalFetch = globalThis.fetch;
+beforeEach(() => setArxivRetryDelayForTests(0));
+afterEach(() => {
+	globalThis.fetch = originalFetch;
+	setArxivRetryDelayForTests(undefined);
+});
+
+type Check = {
+	ok: boolean; titlesMatched: number; droppedFigures?: { figures: string[] }[];
+	titleProblems: { id: string; line: number; officialTitle: string }[];
+	notFound: { id: string }[]; notChecked: { id: string }[]; missingUrl: { entry: string }[];
+};
+
+const TITLES: Record<string, string> = {
+	"2505.24864": "ProRL: Prolonged Reinforcement Learning Expands Reasoning Boundaries in Large Language Models",
+	"2504.13837": "Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?",
+	"2408.15240": "Generative Verifiers: Reward Modeling as Next-Token Prediction",
+};
+
+function stubIndexes(): void {
+	globalThis.fetch = async (input) => {
+		const url = new URL(String(input));
+		if (url.hostname === "export.arxiv.org") {
+			const entries = (url.searchParams.get("id_list") ?? "").split(",").filter((id) => TITLES[id])
+				.map((id) => `<entry><id>http://arxiv.org/abs/${id}v1</id><title>${TITLES[id]}</title><published>2025-01-01T00:00:00Z</published><author><name>A. Author</name></author></entry>`);
+			return new Response(`<feed xmlns="http://www.w3.org/2005/Atom">${entries.join("")}</feed>`);
+		}
+		if (url.pathname.includes("10.1038")) return Response.json({ message: { DOI: "10.1038/nature14539", title: ["Deep learning"] } });
+		return new Response("{}", { status: 404 });
+	};
+}
+
+test("shortened titles are reported with the official title", async () => {
+	stubIndexes();
+	const result = (await checkCitations([
+		"# Review", "", "Text [1].", "", "## Sources", "",
+		"1. ProRL — https://arxiv.org/abs/2505.24864",
+		"2. Does RL Really Incentivize Reasoning Capacity… — https://arxiv.org/abs/2504.13837",
+		"3. Zhang et al. — Generative Verifiers: Reward Modeling as Next-Token Prediction — https://arxiv.org/abs/2408.15240",
+		"4. LeCun et al. Deep Learning. https://doi.org/10.1038/nature14539",
+		"5. Microsoft report — resolved via fetch",
+		"6. Made up — arXiv:2501.99999",
+	].join("\n"))) as Check;
+	assert.equal(result.ok, false);
+	assert.equal(result.titlesMatched, 2);
+	assert.deepEqual(result.titleProblems.map((row) => [row.line, row.id, row.officialTitle]), [
+		[7, "arXiv:2505.24864", TITLES["2505.24864"]],
+		[8, "arXiv:2504.13837", TITLES["2504.13837"]],
+	]);
+	assert.deepEqual(result.missingUrl.map((row) => row.entry), ["5. Microsoft report — resolved via fetch"]);
+	assert.deepEqual(result.notFound.map((row) => row.id), ["arXiv:2501.99999"]);
+});
+
+test("an index outage is reported as not checked, never as a bad citation", async () => {
+	globalThis.fetch = async () => new Response("", { status: 503 });
+	const result = (await checkCitations("## Sources\n1. Deep learning — https://doi.org/10.1038/nature14539\n2. ProRL — https://arxiv.org/abs/2505.24864")) as Check;
+	assert.deepEqual(result.notChecked.map((row) => row.id).sort(), ["10.1038/nature14539", "arXiv:2505.24864"]);
+	assert.deepEqual([...result.notFound, ...result.titleProblems], []);
+});
+
+test("every arXiv title is still checked through the fallback index when arXiv is down", async () => {
+	globalThis.fetch = async (input) => {
+		const id = /ARXIV:(.+)$/.exec(new URL(String(input)).pathname)?.[1];
+		if (!id) return new Response("", { status: 503 });
+		return id === "2401.00012"
+			? new Response("{}", { status: 404 })
+			: Response.json({ paperId: `p${id}`, title: `Full Title ${id}`, year: 2024, authors: [{ name: "A" }], externalIds: { ArXiv: id } });
+	};
+	const ids = Array.from({ length: 12 }, (_, index) => `2401.${String(index + 1).padStart(5, "0")}`);
+	const result = (await checkCitations(`## Sources\n${ids.map((id, index) => `${index + 1}. Full Title ${id} — https://arxiv.org/abs/${id}`).join("\n")}`)) as Check;
+	assert.equal(result.titlesMatched, 11);
+	assert.deepEqual(result.notFound, []);
+	assert.deepEqual(result.notChecked.map((row) => row.id), ["arXiv:2401.00012"]);
+});
+
+test("titles match across case, punctuation, markup and line wraps", () => {
+	assert.equal(hasFullTitle('1. "Scaling LLM test‑time compute, optimally"', "Scaling LLM Test-Time Compute Optimally"), true);
+	assert.equal(hasFullTitle("Schrodinger operators", "<i>Schrödinger</i> Operators"), true);
+	assert.equal(hasFullTitle("Scaling LLM Test-Time Compute", "Scaling LLM Test-Time Compute Optimally"), false);
+	assert.equal(parseSourceEntries("## References\n- Author\n  A Wrapped Title https://arxiv.org/abs/2408.15240")[0]?.text, "- Author A Wrapped Title https://arxiv.org/abs/2408.15240");
+});
+
+test("DOIs keep their own parentheses but not a Markdown link's", () => {
+	const doi = (line: string) => parseSourceEntries(`## Sources\n${line}`)[0]?.doi;
+	assert.equal(doi("1. [Paper](https://doi.org/10.1016/S0140-6736(97)11096-0)"), "10.1016/S0140-6736(97)11096-0");
+	assert.equal(doi("1. Paper. doi:10.1038/nature14539."), "10.1038/nature14539");
+});
+
+// The two confirmed facts a verifier and a reviewer removed from a real /lit run.
+test("figures lost since the draft are listed", () => {
+	const draft = "- Smaller model beats a ~14× larger model [8].\n- More effective above ~14B.\n- Gains of 52.9% → 96.4% and >4x.\n\n## Sources\n1. X — https://arxiv.org/abs/2408.03314";
+	const final = "- Beats materially larger models [8].\n- More effective above a threshold.\n- Gains of 52.90% → 96.4 and >4×.\n\n## Sources\n1. X — https://arxiv.org/abs/2408.03314";
+	assert.deepEqual(droppedFigures(draft, final).map((row) => row.figures), [["14x"], ["14b"]]);
+	assert.deepEqual(droppedFigures(draft, draft), []);
+});
+
+test("citation numbers, years, links and arXiv IDs are not figures", () => {
+	assert.deepEqual(droppedFigures("In 2024, 3 groups [12, 13] (arXiv 2408.03314, https://x.org/99.9) agreed.", "None."), []);
+});
+
+test("the tool reads files relative to the workspace", async () => {
+	stubIndexes();
+	const cwd = mkdtempSync(join(tmpdir(), "citation-check-"));
+	writeFileSync(join(cwd, "draft.md"), "Up 12.5%.\n\n## Sources\n1. X");
+	writeFileSync(join(cwd, "final.md"), "Up.\n\n## Sources\n1. X");
+	let execute: ((...args: unknown[]) => Promise<{ details: unknown }>) | undefined;
+	registerCitationCheckTool({ registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; } } as never);
+	const { details } = await execute!("call", { path: "final.md", baseline_path: "draft.md" }, undefined, undefined, { cwd });
+	assert.deepEqual((details as Check).droppedFigures?.map((row) => row.figures), [["12.5%"]]);
+});
+
+test("the verifier may call the check, and the workflows run it against the draft", () => {
+	assert.match(readFileSync(".feynman/agents/verifier.md", "utf8"), /^tools:.*\bfeynman_citation_check\b/m);
+	for (const name of ["lit", "deepresearch"]) {
+		const prompt = readFileSync(`prompts/${name}.md`, "utf8");
+		assert.match(prompt, /feynman_citation_check/);
+		assert.match(prompt, /"baseline_path": "outputs\/\.drafts\/<slug>-draft\.md"/);
+		assert.match(prompt, /<slug>-evidence\.md/);
+	}
+});
+
+test("a claim is not removed because an abstract does not mention it, and the reviewer does not edit", () => {
+	for (const agent of ["verifier", "reviewer"]) assert.match(readFileSync(`.feynman/agents/${agent}.md`, "utf8"), /missing from the abstract/i);
+	assert.match(readFileSync(".feynman/agents/reviewer.md", "utf8"), /do not edit the artifact/i);
+});

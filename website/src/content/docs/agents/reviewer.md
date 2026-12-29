@@ -11,7 +11,7 @@ The reviewer applies skeptical but fair internal research scrutiny to papers, dr
 
 The reviewer checks novelty, clarity, empirical rigor, and reproducibility. It looks for missing or weak baselines, missing ablations, evaluation mismatches, benchmark leakage, insufficient statistical evidence, claims that outrun the experiments, sections left over from earlier drafts, notation drift, and "verified" statements that do not show the check behind them. It keeps looking after the first major problem.
 
-When a workflow frames the task as a verification pass, the reviewer acts as an adversarial auditor: a citation attached to a claim is not enough if the source does not support its exact wording.
+When a workflow frames the task as a verification pass, the reviewer acts as an adversarial auditor: a citation attached to a claim is not enough if the source does not support its exact wording. It reads the verifier's evidence file first, reports findings without editing the artifact, and must search the full text before calling a claim unsupported. It also flags claims that are weaker than their evidence.
 
 ## Output
 
@@ -26,6 +26,6 @@ Every weakness must point to a specific passage or section. The review ends with
 
 - `/review` -- the main critique pass on larger artifacts
 - `/deepresearch` -- reviews the cited brief after the verifier finishes, when researcher subagents were used
-- `/lit` -- checks the cited review for unsupported claims, logical gaps, and single-source critical findings
+- `/lit` -- checks the cited review for unsupported claims, logical gaps, and claims weaker than their evidence
 
 Workflows fix FATAL issues before delivery and record MAJOR issues as open questions.

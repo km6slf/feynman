@@ -27,9 +27,9 @@ feynman lit "Anthropic interpretability team"
 1. **Plan** -- Feynman writes the scope (key questions, source types, time period, expected sections, task ledger, verification log) to `outputs/.plans/<slug>.md`, summarizes it, and continues without waiting for confirmation unless you asked to review the plan.
 2. **Gather** -- Wide sweeps use the `researcher` agent, which writes `<slug>-research-*.md` files; narrow topics are searched directly. For a lab or author, the lead agent first resolves the identity and writes a publication log to `notes/<slug>-publications.md` with titles, years, venues, URLs or DOIs, and gaps.
 3. **Synthesize** -- Findings are separated into consensus, disagreements, and open questions, with suggested next experiments or reading when useful. For a lab or author, Feynman also identifies 3-5 research trajectories and the 3-5 papers that most changed the corpus direction, ranked by contrastive originality, methodology strength, and relationship to prior art rather than author prestige.
-4. **Cite** -- The `verifier` agent adds inline citations and checks every source URL.
-5. **Verify** -- The `reviewer` agent checks the cited draft for unsupported claims, logical gaps, and single-source critical findings. FATAL issues are fixed and re-checked; MAJOR issues go into Open Questions.
-6. **Deliver** -- Feynman writes the review and its provenance record and checks that both exist on disk.
+4. **Cite** -- The `verifier` agent adds inline citations, checks every source URL, and records the supporting quotes in `outputs/.drafts/<slug>-evidence.md`.
+5. **Verify** -- The `reviewer` agent checks the cited draft for unsupported claims, logical gaps, and claims weaker than their evidence. The lead agent applies the fixes. FATAL issues are fixed and re-checked; MAJOR issues go into Open Questions.
+6. **Deliver** -- Feynman runs `feynman_citation_check` to correct shortened titles and restore figures lost since the draft, writes the review and its provenance record, and checks that both exist on disk.
 
 ## Output
 

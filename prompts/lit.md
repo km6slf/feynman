@@ -21,7 +21,33 @@ Derive a short slug from the topic (lowercase, hyphens, no filler words, ≤5 wo
        { key: "recent", agent: "researcher", task: "Read outputs/.plans/<slug>.md and write outputs/.drafts/<slug>-research-recent.md." },
      ]);
      ```
-3. **Synthesize** — Separate consensus, disagreements, and open questions. For publication-corpus reviews, also identify 3-5 research trajectories and the 3-5 papers that most changed the corpus direction; rank them by contrastive originality, methodology strength, and relationship to prior art rather than by author prestige alone. When useful, propose concrete next experiments or follow-up reading. Use Mermaid diagrams for taxonomies, method pipelines, or lab trajectory maps when the structure is source-supported and changes the reader's research decision. Keep the output to research evidence, source coverage, and next research decisions; do not create non-research operational artifacts from a literature review run.
-4. **Cite** — Spawn the `verifier` agent to add inline citations and verify every source URL in the draft.
-5. **Verify** — Spawn the `reviewer` agent to check the cited draft for unsupported claims, logical gaps, zombie sections, and single-source critical findings. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
-6. **Deliver** — Save the final literature review to `outputs/<slug>.md`. Write a provenance record alongside it as `outputs/<slug>.provenance.md` listing: date, sources consulted vs. accepted vs. rejected, verification status, and intermediate research files used; for publication-corpus reviews, include the publication-log path and unresolved corpus gaps. Before you stop, verify on disk that both files exist; do not stop at an intermediate cited draft alone.
+3. **Synthesize** — Separate consensus, disagreements, and open questions. For publication-corpus reviews, also identify 3-5 research trajectories and the 3-5 papers that most changed the corpus direction; rank them by contrastive originality, methodology strength, and relationship to prior art rather than by author prestige alone. When useful, propose concrete next experiments or follow-up reading. Use Mermaid diagrams for taxonomies, method pipelines, or lab trajectory maps when the structure is source-supported and changes the reader's research decision. Keep the output to research evidence, source coverage, and next research decisions; do not create non-research operational artifacts from a literature review run. Save the draft to `outputs/.drafts/<slug>-draft.md`, with a numbered Sources list that gives each paper's full official title and URL. Do not change this file afterwards; later steps compare against it.
+4. **Cite** — Spawn the `verifier` agent to add inline citations and verify every source URL in the draft. Use this task text as written, with the slug filled in; do not add your own rules about what to remove or soften:
+
+   ```json
+   {
+     "agent": "verifier",
+     "task": "Add inline citations to outputs/.drafts/<slug>-draft.md, using the research files outputs/.drafts/<slug>-research-*.md as source material. Record an exact quote for each checked claim in outputs/.drafts/<slug>-evidence.md. Remove a claim only under your removal rules. Write the complete cited document to outputs/.drafts/<slug>-cited.md, then run feynman_citation_check on it with baseline_path outputs/.drafts/<slug>-draft.md and fix what it reports.",
+     "output": "outputs/.drafts/<slug>-cited.md"
+   }
+   ```
+5. **Verify** — After the verifier has finished, spawn the `reviewer` agent. Use this task text as written, with the slug filled in:
+
+   ```json
+   {
+     "agent": "reviewer",
+     "task": "Verification pass on outputs/.drafts/<slug>-cited.md. Read outputs/.drafts/<slug>-evidence.md first. Do not edit the artifact. Report unsupported claims, claims weaker than their evidence, logical gaps, zombie sections, and conflicts between the summary and the cited sources, with quotes. Write the report to outputs/.drafts/<slug>-verification.md.",
+     "output": "outputs/.drafts/<slug>-verification.md"
+   }
+   ```
+
+   Apply the fixes yourself. Reject a finding that removes or weakens a claim the evidence file marks `supported`, unless the finding quotes the source against it. Fix FATAL issues before delivering. Note MAJOR issues in Open Questions. If FATAL issues were found, run one more verification pass after the fixes.
+6. **Deliver** — Save the final literature review to `outputs/<slug>.md`, then run `feynman_citation_check` on the final file against the draft:
+
+   ```json
+   { "path": "outputs/<slug>.md", "baseline_path": "outputs/.drafts/<slug>-draft.md" }
+   ```
+
+   Fix every title problem and missing URL. Restore every dropped figure unless `outputs/.drafts/<slug>-evidence.md` marks it `contradicted` or `absent`; list the figures you leave out, with the reason, in the provenance file. Run the check again after fixing.
+
+   Write a provenance record alongside it as `outputs/<slug>.provenance.md` listing: date, sources consulted vs. accepted vs. rejected, verification status, and intermediate research files used; for publication-corpus reviews, include the publication-log path and unresolved corpus gaps. Before you stop, verify on disk that both files exist; do not stop at an intermediate cited draft alone.

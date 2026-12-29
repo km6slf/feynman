@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { registerAlphaTools } from "./research-tools/alpha.js";
 import { registerCurrentDateResearchContext } from "./research-tools/current-date.js";
+import { registerCitationCheckTool } from "./research-tools/citation-check.js";
 import { registerDiscoveryCommands } from "./research-tools/discovery.js";
 import { registerDocxFallback } from "./research-tools/docx-fallback.js";
 import { installFeynmanHeader } from "./research-tools/header.js";
@@ -34,5 +35,6 @@ export default function researchTools(pi: ExtensionAPI): void {
 	registerOutputsCommand(pi);
 	registerServiceTierControls(pi);
 	registerScienceDatabaseTools(pi);
+	registerCitationCheckTool(pi);
 	registerResearchTelemetry(pi);
 }
