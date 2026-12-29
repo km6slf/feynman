@@ -1,0 +1,76 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const HEADING = "## The user's question, word for word";
+const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const SEVERAL = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:most|recent|latest|last|past|previous|full|complete|completed|consecutive|fiscal|financial|calendar)\s+){1,5}(years?|quarters?)\b|\b(?:last|past|previous|latest)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:full|complete|completed|consecutive|fiscal|financial|calendar)\s+){0,3}(years?|quarters?)\b/i;
+/** Only when the clause that ends in "if available" is about a period: "FY2025 figures if available", not "FY2025 sales, by region if available". */
+const OPTIONAL = /\b(?:FY\s?\d{2,4}|(?:19|20)\d\d|Q[1-4]|(?:prior|previous|earlier)[- ](?:fiscal )?(?:years?|quarters?))\b[^.,;:()—]{0,60}\bif (?:(?:(?:easily|readily|also|otherwise)\s+)?available|(?:it is |they are )?(?:easy|convenient))\b/i;
+/** One year where the question names several. */
+const SINGLE = /\bin (?:its|their|the|each)(?: company's)? (?:most recent|latest|last)(?: (?:full|complete|completed|fiscal|financial))* year\b/i;
+const GUESS = /\b(?:does|do) not (?:\w+ )?(?:have|charge|offer|sell|report|disclose)\b|\b(?:does|do)n't (?:have|charge|offer|sell|report|disclose)\b|\bha(?:s|ve) no\b/i;
+
+/** "two most recent full fiscal years" gives 2 and the words themselves. */
+export function periodsAsked(question: string): { count: number; words: string } | undefined {
+	const match = SEVERAL.exec(question);
+	if (!match) return undefined;
+	const number = (match[1] ?? match[3])!.toLowerCase();
+	return { count: NUMBERS[number] ?? Number(number), words: match[0] };
+}
+
+const yearsIn = (text: string) => new Set([...text.matchAll(/\b(?:FY\s?|fiscal (?:year )?)((?:20)?\d\d)\b/gi)].map((match) => match[1]!.slice(-2)));
+
+/** What a plan or brief leaves out of the question, or states without having looked. */
+export function planProblems(question: string, text: string): string[] {
+	const own = text.split(HEADING)[0]!, asked = periodsAsked(question), problems: string[] = [];
+	const lines = own.split("\n").map((line) => line.trim()).filter((line) => line && !line.includes(question));
+	if (asked && /year/i.test(asked.words)) {
+		const years = yearsIn(lines.join("\n"));
+		if (years.size && years.size < asked.count) problems.push(`The question asks for the ${asked.words}, but this file names only ${[...years].map((year) => `FY20${year}`).join(", ")}. Ask for every item in each of the ${asked.count} periods.`);
+	}
+	if (asked) for (const line of lines) {
+		if (/year/i.test(asked.words) && SINGLE.test(line)) problems.push(`The question asks for the ${asked.words}, but this asks for one: "${line.slice(0, 200)}". Ask for each of the ${asked.count} periods.`);
+		if (OPTIONAL.test(line)) problems.push(`A period that the question asks for is not optional: "${line.slice(0, 200)}". Ask for it, and for a statement of where it was searched when it is not found.`);
+	}
+	for (const line of lines) {
+		if (GUESS.test(line)) problems.push(`This states that something does not exist before the research: "${line.slice(0, 200)}". Write it as a question.`);
+	}
+	return problems;
+}
+
+/** Puts the exact question at the end of each researcher brief, because a brief in other words can lose part of it. */
+export function withQuestion(question: string, brief: string): string {
+	const own = brief.split(HEADING)[0]!.trimEnd();
+	return `${own}\n\n${HEADING}\n\n${question}\n\nAnswer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead.\n`;
+}
+
+export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
+	if (env.PI_SUBAGENT_CHILD === "1") return;
+	let question = "", since = 0;
+	const seen = new Map<string, string>();
+	pi.on("input", (event) => {
+		// Later replies such as "yes" or "continue" keep the question.
+		const asked = /^\/(?:deepresearch|lit)\s+(\S[\s\S]*)$/.exec(event.text.trim())?.[1];
+		if (asked) { question = asked.trim(); since = Date.now(); seen.clear(); }
+	});
+	pi.on("tool_result", async (event, ctx) => {
+		if (!question || !/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
+		const dir = resolve(ctx.cwd, "outputs", ".plans"), notes: string[] = [];
+		for (const name of (await readdir(dir).catch(() => [])).filter((entry) => entry.endsWith(".md"))) {
+			const path = resolve(dir, name);
+			// Plans of earlier runs belong to other questions.
+			if (((await stat(path).catch(() => undefined))?.mtimeMs ?? 0) < since - 2000) continue;
+			let text = await readFile(path, "utf8").catch(() => "");
+			if (!text || seen.get(path) === text) continue;
+			if (/-T\d+\.md$/.test(name) && text !== withQuestion(question, text)) {
+				text = withQuestion(question, text);
+				await writeFile(path, text);
+			}
+			seen.set(path, text);
+			const problems = planProblems(question, text);
+			if (problems.length) notes.push(`[Feynman] Correct outputs/.plans/${name} before you start the researchers:\n- ${problems.join("\n- ")}`);
+		}
+		return notes.length ? { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] } : undefined;
+	});
+}
