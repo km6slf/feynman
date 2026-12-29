@@ -67,7 +67,7 @@ If direct search was chosen:
 - Continue to synthesis.
 
 If subagents were chosen:
-- Write a per-researcher brief first, such as `outputs/.plans/<slug>-T1.md`.
+- Write a per-researcher brief first, such as `outputs/.plans/<slug>-T1.md`. Write what to find out, as questions. Do not state facts about the topic from memory in a plan or brief: a researcher may report your guess as a finding, or skip evidence against it.
 - Keep `subagent` and `subagent_workflow` tool-call JSON small and valid.
 - Do not place multi-paragraph instructions inside `subagent` or `subagent_workflow` JSON.
 - Use only supported `subagent` / `subagent_workflow` keys. Do not add extra top-level keys such as `artifacts`; rare launch options belong inside `options`.
