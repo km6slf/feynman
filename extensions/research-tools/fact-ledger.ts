@@ -7,6 +7,7 @@ import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, recalculate } from "./calculations.js";
+import { searchedTerms } from "./page-search.js";
 import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 
 export type Fact = {
@@ -102,6 +103,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
+	if (official?.title && isFileName(official.title) && entry.readAs === "page" && !input.title?.trim()) return { problem: `This page calls itself "${official.title}", which tells a reader nothing. Save the fact again with title: the title as printed in the document, such as the company and the name of the report.` };
 	// The agent's title counts only when the source itself contains it.
 	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!)) ? input.title.trim() : official?.title;
 	const published = official?.published ?? input.published;
@@ -149,10 +151,15 @@ export function sentences(line: string): string[] {
 	}, []);
 }
 
-type Problem = { line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; calculations?: Calculation[] };
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+/** "X is not disclosed" is a finding that needs a search, although it has no figure to check. */
+const ABSENCE = /\b(?:not|never)(?:\s+[\w-]+){0,2}\s+(?:disclosed|reported|published|stated|broken out|itemi[sz]ed)\b|\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:disclose|report|publish|state|break out)\b|\bno\s+(?:[\w"“”-]+\s+){1,8}(?:is|are|was|were)\s+(?:[\w-]+\s+)?(?:disclosed|reported|published|stated)\b|\bundisclosed\b|\bnot applicable\b/i;
+const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["”](?:\s*(?:,|and|or)\s*)*)+)/i;
 
-export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftCheck {
+type Problem = { line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+
+export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
+	const claimsOfAbsence: Problem[] = [];
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -166,6 +173,11 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned|removed unsupported)/i.test(section)) continue;
 		for (const sentence of sentences(line)) {
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
+			if (ABSENCE.test(sentence) && !CALCULATION.test(sentence) && !/\bderived\b/i.test(sentence)) {
+				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
+				const notSearched = terms.filter((term) => !searched.has(term.toLowerCase()));
+				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
+			}
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
 			const unknown = ids.filter((id) => !facts.has(id));
@@ -199,7 +211,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>): DraftChe
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure }) => figure);
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
-	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length };
+	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length };
 }
 
 function link(source: string): string {
@@ -278,7 +290,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const saved: Record<string, unknown>[] = [], rejected: Record<string, unknown>[] = [];
 			let lines = "";
 			for (const input of params.facts) {
-				const result = checkFact(texts, input);
+				// One proper title per source is enough; later facts from it reuse the title.
+				const title = input.title ?? [...existing.values()].find((fact) => !isFileName(fact.title) && sourceKey(fact.source) === sourceKey(input.source))?.title;
+				const result = checkFact(texts, title ? { ...input, title } : input);
 				if ("problem" in result) { rejected.push({ claim: input.claim, source: input.source, problem: result.problem }); continue; }
 				if (!existing.has(result.fact.id)) lines += `${JSON.stringify(result.fact)}\n`;
 				existing.set(result.fact.id, result.fact);
@@ -323,6 +337,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
 					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. Name the facts inside the label: (our calculation from [F1a2b3c], [F4d5e6f]). If it takes several steps, recalculate it with a tool and write (our calculation, not repeated by code: <formula>).",
+					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts it comes from: (our calculation from [F1a2b3c], [F4d5e6f]). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),
 			});

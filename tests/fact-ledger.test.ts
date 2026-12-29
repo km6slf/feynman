@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, sentences } from "../extensions/research-tools/fact-ledger.js";
-import { missingPassages, passages } from "../extensions/research-tools/page-search.js";
+import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -116,12 +116,29 @@ test("a search for a common word returns the passages with figures, and they can
 	assert.deepEqual(passages("no such word", ["ecommerce"]), { text: "", shown: 0, total: 0 });
 });
 
+test("a claim that something is not disclosed needs two searches that were run", () => {
+	const log = join(mkdtempSync(join(tmpdir(), "searches-")), "log.jsonl");
+	assert.equal(searchedTerms(log).size, 0);
+	for (const findText of ["eCommerce", ["online sales"]]) logSearch({ toolName: "get_search_content", input: { responseId: "a", findText }, content: [], details: { url: PAPER, matchCount: 0 } }, log);
+	const absent = (text: string) => checkDraft(text, new Map(), searchedTerms(log)).problems.claimsOfAbsence;
+	const claim = "Full-year segment e-commerce growth is not separately disclosed";
+	assert.equal(absent(`${claim}.`).length, 1);
+	assert.equal(absent(`${claim} (not found; searched for "ecommerce").`).length, 1);
+	assert.deepEqual(absent(`${claim} (not found; searched for "ecommerce", "digital sales").`)[0]?.notSearched, ["digital sales"]);
+	assert.equal(absent(`${claim} (not found; searched the 10-K for "eCommerce" and "online sales").`).length, 0);
+	for (const text of ["Walmart: NOT APPLICABLE as a subscription model.", "The company does not report membership fees.", "No official dollar figure is disclosed for either company."]) assert.equal(absent(text).length, 1, text);
+	for (const text of ["The gain is not statistically significant.", "Margins are derived by us and not stated by the company.", "The authors report no gain."]) assert.equal(absent(text).length, 0, text);
+});
+
 test("a file name gives way to the title printed in the document", () => {
 	const quote = "Net sales increased 10.1 percent, to $297.2 billion.", text = `Costco Wholesale Corporation Reports Fourth Quarter Results. ${quote}`;
 	const title = (pageTitle: string, given: string) => fact(checkFact(opened(page(PAPER, text, { title: pageTitle })), { claim: "Net sales rose 10.1%", quote, source: PAPER, title: given })).title;
 	const printed = "Costco Wholesale Corporation Reports Fourth Quarter Results";
 	assert.deepEqual([title("cost-20260830", printed), title("Document", printed)], [printed, printed]);
 	assert.equal(title("Document", "Costco Beats Everyone Again"), "Document");
+	const untitled = (pageTitle?: string) => problem(checkFact(opened(page(PAPER, text, { title: pageTitle })), { claim: "Net sales rose 10.1%", quote, source: PAPER }));
+	assert.match(untitled("Document"), /Save the fact again with title/);
+	assert.deepEqual([untitled(undefined), untitled("Costco Annual Report")], ["", ""]);
 	assert.equal(title("Kinetics: Rethinking Test-Time Scaling Laws", printed), "Kinetics: Rethinking Test-Time Scaling Laws");
 });
 

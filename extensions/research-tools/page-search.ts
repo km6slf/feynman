@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -53,4 +53,28 @@ export function missingPassages(event: { toolName: string; input: Record<string,
 	} catch {
 		return undefined;
 	}
+}
+
+type SearchEvent = Parameters<typeof missingPassages>[0];
+const searchLog = (): string => resolve(getAgentDir(), "page-searches.jsonl");
+const DAY = 86_400_000;
+
+/** Records which words were searched in which page, so that "not disclosed" can be checked in a later session. */
+export function logSearch(event: SearchEvent, path = searchLog()): void {
+	const { findText } = event.input, details = recordValue(event.details), url = stringValue(details.url);
+	const terms = (Array.isArray(findText) ? findText : [findText]).filter((term): term is string => typeof term === "string" && Boolean(term.trim()));
+	if (event.toolName !== "get_search_content" || !terms.length || !url) return;
+	try { appendFileSync(path, `${JSON.stringify({ at: Date.now(), url, terms, matches: Number(details.matchCount ?? 0) })}\n`); } catch { /* The log is a record; reading the page matters more. */ }
+}
+
+/** The terms searched in full pages in the last day, in lower case. */
+export function searchedTerms(path = searchLog()): Set<string> {
+	const terms = new Set<string>();
+	try {
+		for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
+			const entry = recordValue(JSON.parse(line));
+			if (Date.now() - Number(entry.at) < DAY) for (const term of arrayValue(entry.terms)) terms.add(String(term).trim().toLowerCase());
+		}
+	} catch { /* No search has been recorded yet. */ }
+	return terms;
 }

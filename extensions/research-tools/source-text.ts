@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { missingPassages } from "./page-search.js";
+import { logSearch, missingPassages } from "./page-search.js";
 import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
 
 export type ReadAs = "index record" | "page" | "file";
@@ -241,6 +241,7 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	// Long pages push earlier ones out of the model's context, so findings that wait are read twice.
 	let unsaved = 0;
 	pi.on("tool_result", (event, ctx) => {
+		if (!event.isError) logSearch(event as unknown as ToolResult);
 		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult);
 		const content = extra ? [...event.content, { type: "text" as const, text: extra }] : event.content;
 		captureSourceText(texts, { ...event, content } as unknown as ToolResult, ctx.cwd);
