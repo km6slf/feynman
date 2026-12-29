@@ -8,6 +8,7 @@ import { formulas, recalculate } from "../extensions/research-tools/calculations
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
 const page = (url: string, text: string, extra: Record<string, unknown> = {}) => ({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }], details: { urls: [url], successful: 1, title: "A page", mode: "readable", ...extra } });
@@ -161,6 +162,35 @@ test("addresses that the run never saw are taken out of the provenance file", as
 	const gone = "(address removed: not opened or found in this run)";
 	assert.equal(readFileSync(at("deal.provenance.md"), "utf8"), `${kept}- 10-K (${gone}); ${gone}\n`);
 	assert.deepEqual(await run(), []);
+});
+
+test("a table's column headings settle which figure is adjusted", () => {
+	const row = (cells: string[]) => `<tr>${cells.map((cell) => `<td colspan="3"><font>${cell}</font></td>`).join("")}</tr>`;
+	const html = `COSTCO REPORTS FOURTH QUARTER 2026 OPERATING RESULTS\n<table>${row(["", "16 Weeks", "16 Weeks", "52 Weeks", "52 Weeks"])}${row(["", "", "Adjusted*", "", "Adjusted*"])}${row(["U.S.", "10.7%", "7.2%", "8.2%", "6.6%"])}${row(["Total Company", "9.4%", "6.7%", "8.4%", "6.6%"])}</table>`;
+	const texts = opened(page(PAPER, html)), quote = "Total Company 9.4% 6.7% 8.4% 6.6%";
+	const refused = save(texts, "Comparable sales rose 8.4% adjusted and 6.6% unadjusted", quote, PAPER);
+	assert.match("problem" in refused ? refused.problem : "", /8\.4% = 52 Weeks; 6\.6% = 52 Weeks Adjusted\*/);
+	const right = fact(save(texts, "Comparable sales rose 8.4% (6.6% adjusted) in 52 weeks", quote, PAPER)), facts = new Map([[right.id, right]]);
+	assert.equal(checkDraft(`Comparable sales rose 8.4% as reported and 6.6% adjusted [${right.id}].`, facts).blocking, 0);
+	assert.equal(checkDraft(`Comparable sales rose 8.4% adjusted [${right.id}].`, facts).problems.swappedLabels.length, 1);
+	const markdown = "| | 2026 | 2026 Adjusted |\n|---|---|---|\n| Total | 8.4% | 6.6% |";
+	assert.deepEqual(columnsOf(markdown, markdown.indexOf("Total"), markdown.length), [{ figure: "8.4%", heading: "2026" }, { figure: "6.6%", heading: "2026 Adjusted" }]);
+	assert.deepEqual(columnsOf("Sales rose 8.4% as reported.", 0, 20), []);
+});
+
+test("a refused quote comes back with what the source says there", () => {
+	const texts = opened(page(PAPER, "<tr><td>Net sales</td><td></td><td>$ 706,413</td><td></td><td>$ 674,538</td><td>4.7 %</td></tr>"));
+	const result = save(texts, "Net sales were $706,413", "Net sales $ 706,413 NP $ 674,538 NP 4.7 %", PAPER);
+	assert.match("problem" in result ? result.problem : "", /nearest passage reads: "Net sales \$ 706,413 \$ 674,538 4\.7 %"/);
+	const other = save(texts, "Costs fell sharply", "Costs fell sharply in the last quarter", PAPER);
+	assert.doesNotMatch("problem" in other ? other.problem : "", /nearest passage/);
+});
+
+test("a title may add the kind of document to the printed one", () => {
+	const texts = opened({ ...page(PAPER, `Exhibit 99.1\n\nCOSTCO WHOLESALE CORPORATION REPORTS FOURTH QUARTER RESULTS\n\nNet sales were $297.2 billion last year.`), details: { ...page(PAPER, "").details, title: "Document" } });
+	const titled = (title: string) => { const result = checkFact(texts, { claim: "Net sales were $297.2 billion", quote: "Net sales were $297.2 billion last year.", source: PAPER, title }); return "fact" in result ? result.fact.title : undefined; };
+	assert.equal(titled("Costco Wholesale Corporation Reports Fourth Quarter Results (Exhibit 99.1)"), "Costco Wholesale Corporation Reports Fourth Quarter Results (Exhibit 99.1)");
+	assert.equal(titled("Walmart Annual Shareholder Letter and Outlook"), "Document");
 });
 
 test("a written formula is repeated as it stands", () => {

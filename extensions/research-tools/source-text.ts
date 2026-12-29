@@ -101,6 +101,20 @@ export function findQuote(text: string, quote: string): { start: number; end: nu
 	return findParts(text, quote, comparable) ?? (/\d/.test(quote) ? findParts(text, quote, withoutFormulaCopies) : undefined);
 }
 
+/** The passage where a quote that does not match starts like the text, so that it can be copied exactly. */
+export function nearestPassage(text: string, quote: string): string | undefined {
+	const { value, positions } = comparable(text), wanted = comparable(quote).value;
+	let low = 0, high = wanted.length;
+	while (low < high) {
+		const size = Math.ceil((low + high) / 2);
+		if (value.includes(wanted.slice(0, size))) low = size; else high = size - 1;
+	}
+	if (low < 10) return undefined;
+	const start = positions[value.indexOf(wanted.slice(0, low))]!;
+	// Table cells can take up much more room than their text.
+	return withoutTags(text.slice(start, start + 8000)).replace(/\s+/g, " ").trim().slice(0, Math.min(400, quote.length + 80));
+}
+
 function findParts(text: string, quote: string, read: typeof comparable): { start: number; end: number } | undefined {
 	const parts = quote.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/).map((part) => read(part).value).filter(Boolean);
 	if (!parts.length || (parts.length > 1 && parts.some((part) => part.length < 12))) return undefined;

@@ -8,11 +8,12 @@ import { Type } from "typebox";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms } from "./page-search.js";
-import { comparable, findQuote, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
+import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
+import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
-	kind?: string; read_as: string; scale?: string; context: string; text_sha256: string; checked_at: string;
+	kind?: string; read_as: string; scale?: string; columns?: Column[]; context: string; text_sha256: string; checked_at: string;
 };
 type NewFact = { claim: string; quote: string; source: string; title?: string; kind?: string; published?: string };
 
@@ -78,6 +79,13 @@ const missingFrom = (stated: Quantity[], known: Quantity[]): string[] => [...new
 const isFileName = (title: string | undefined): boolean =>
 	!title || /^(?:document|untitled|index)$/i.test(title.trim()) || /\d/.test(title) && (title.match(/(?<![\p{L}\p{N}])\p{L}{3,}(?![\p{L}\p{N}])/gu) ?? []).length < 3;
 
+/** Whether a title describes the document: most of its words stand at the start of the text. "(Exhibit 99.1)" or "Form 10-K for" may be added. */
+function namesDocument(title: string, text: string): boolean {
+	const words = (part: string) => comparable(part.replace(/[^\p{L}\p{N}]+/gu, " ")).value;
+	const start = words(text.slice(0, 12_000)), parts = [...new Set(title.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2).map(words))];
+	return parts.length > 2 && parts.filter((word) => start.includes(word)).length >= 0.8 * parts.length;
+}
+
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
 export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string } {
 	const { claim, quote, source } = { claim: input.claim.trim(), quote: input.quote.trim(), source: input.source.trim() };
@@ -92,8 +100,10 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	if (!hit) {
 		const others = elsewhere();
 		if (others.length) return { problem: `This quote is not in ${source}. It is in: ${others.join("; ")}. If that is the source you mean, save the fact again with it.` };
+		const near = opened.map((entry) => nearestPassage(entry.text, quote)).find(Boolean);
 		return { problem: opened.length
-			? "The quote is not in the text read from this source so far. Copy the sentence exactly, or find it with get_search_content and findText. If the source does not say it, do not save it."
+			? near ? `The quote is not in the text read from this source. The nearest passage reads: "${near}". Copy the words you need from it exactly; do not add marks for empty cells. If it does not say what you claim, do not save it.`
+			: "The quote is not in the text read from this source so far. Copy the sentence exactly, or find it with get_search_content and findText. If the source does not say it, do not save it."
 			: "No text from this source has been read in this session. Open it with fetch_content (then get_search_content if you fetched several urls), or look up its record, and save the fact again. Search result pages, summaries and research notes do not count." };
 	}
 	const scale = tableScale(hit.entry.text, hit.at.start), inQuote = quantities(quote);
@@ -101,25 +111,31 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
 	const { entry, at } = hit;
+	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
+	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
 	const text = withoutTags(quote).replace(/\s+/g, " ").trim();
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
 	if (official?.title && isFileName(official.title) && entry.readAs === "page" && !input.title?.trim()) return { problem: `This page calls itself "${official.title}", which tells a reader nothing. Save the fact again with title: the title as printed in the document, such as the company and the name of the report.` };
 	// The agent's title counts only when the source itself contains it.
-	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!)) ? input.title.trim() : official?.title;
+	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!) || namesDocument(input.title!, text.text)) ? input.title.trim() : official?.title;
 	const published = official?.published ?? input.published;
 	const fact: Fact = {
 		id: factId({ claim, quote: text, source: cited }), claim, quote: text, source: cited,
 		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
 		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
-		...(scale ? { scale } : {}),
+		...(scale ? { scale } : {}), ...(columns.length ? { columns } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
 		context: withoutTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
 		text_sha256: createHash("sha256").update(entry.text).digest("hex"), checked_at: new Date().toISOString(),
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
-	return { fact, ...(minor.length ? { note: `The quote does not contain ${minor.join(", ")} from the claim. Check that the source supports it.` } : {}) };
+	const notes = [
+		...(columns.length ? [`Columns in this table: ${showColumns(columns)}. Check that the claim gives each figure its own period and label.`] : []),
+		...(minor.length ? [`The quote does not contain ${minor.join(", ")} from the claim. Check that the source supports it.`] : []),
+	];
+	return { fact, ...(notes.length ? { note: notes.join(" ") } : {}) };
 }
 
 export function parseLedger(text: string): { facts: Map<string, Fact>; damaged: string[] } {
@@ -158,11 +174,11 @@ export function sentences(line: string): string[] {
 const ABSENCE = /\b(?:not|never)(?:\s+[\w-]+){0,2}\s+(?:disclosed|reported|published|stated|broken out|itemi[sz]ed)\b|\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:disclose|report|publish|state|break out)\b|\bno\s+(?:[\w"“”-]+\s+){1,8}(?:is|are|was|were)\s+(?:[\w-]+\s+)?(?:disclosed|reported|published|stated)\b|\bundisclosed\b|\bnot applicable\b/i;
 const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["”](?:\s*(?:,|and|or)\s*)*)+)/i;
 
-type Problem = { line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+type Problem = { columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
-	const claimsOfAbsence: Problem[] = [];
+	const claimsOfAbsence: Problem[] = [], swapped: Problem[] = [];
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -184,6 +200,8 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			}
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
+			const columns = ids.flatMap((id) => facts.get(id)?.columns ?? []), labels = swappedLabels(sentence, columns);
+			if (labels.length) swapped.push({ ...row, ids, figures: labels, columns: showColumns(columns.filter(({ heading }) => heading)) });
 			const unknown = ids.filter((id) => !facts.has(id));
 			if (unknown.length) unknownFacts.push({ ...row, ids: unknown });
 			const stated = quantities(sentence).filter((item) => !item.minor);
@@ -216,7 +234,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
-	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length };
+	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length };
 }
 
 function link(source: string): string {
@@ -255,7 +273,7 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => [...new Map(calculations!.map((item) => [item.figure, item])).values()].map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : "not reproduced from the cited facts"} | ${line} |`));
 	const evidence = ["# Evidence", "", "Each quote below was matched by code against text fetched from the source. The match shows that the source contains these words, not that the claim interprets them correctly.",
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
-			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}" | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
+			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}"${fact.columns?.length ? ` (columns: ${cell(showColumns(fact.columns))})` : ""} | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
 		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of the facts cited with it.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
 	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }
@@ -415,6 +433,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
 					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Write the facts and the formula inside the label, with the figures as the facts state them: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats that formula, with + − × ÷ and brackets. Only for what these cannot express, write (our calculation, not repeated by code: <formula>).",
+					"swappedLabels: the sentence calls a figure adjusted that stands in a reported column, or the reverse. `columns` gives the heading of each figure in the source table. Correct the label here and wherever the figure is repeated.",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),
