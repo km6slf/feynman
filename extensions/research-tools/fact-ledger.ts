@@ -184,6 +184,14 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }
 
+/** A ledger that does not exist yet is empty. Any other read error must not look like an empty ledger. */
+async function readLedger(path: string): Promise<string> {
+	try { return await readFile(path, "utf8"); } catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+		throw error;
+	}
+}
+
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const texts = registerSourceCapture(pi);
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
@@ -206,7 +214,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const path = at(ctx?.cwd, params.ledger);
-			const existing = parseLedger(await readFile(path, "utf8").catch(() => "")).facts;
+			const existing = parseLedger(await readLedger(path)).facts;
 			const saved: Record<string, unknown>[] = [], rejected: Record<string, unknown>[] = [];
 			let lines = "";
 			for (const input of params.facts) {
@@ -233,7 +241,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			const markdown = await readFile(at(ctx?.cwd, params.path), "utf8");
-			const { facts, damaged } = parseLedger(await readFile(at(ctx?.cwd, params.ledger), "utf8"));
+			const { facts, damaged } = parseLedger(await readLedger(at(ctx?.cwd, params.ledger)));
 			const check = checkDraft(markdown, facts);
 			const ok = check.blocking === 0;
 			const written: string[] = [];

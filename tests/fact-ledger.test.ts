@@ -101,6 +101,9 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	const run = async (name: string, params: unknown) => (await tools.get(name)!.execute("1", params, undefined, undefined, { cwd: dir })).details;
 	hook(page(PAPER, oracle), { cwd: dir });
 	const ledger = "outputs/.drafts/x-facts.jsonl";
+	writeFileSync(join(dir, "d.md"), "It reaches 96.4%.\n");
+	const before = await run("feynman_fact_check", { path: "d.md", ledger });
+	assert.deepEqual([before.factsInLedger, (before.figuresWithoutFact as unknown[]).length], [0, 1]);
 	const result = await run("feynman_fact_save", { ledger, facts: [{ claim: "Oracle@N reaches 96.4%", quote: oracle, source: PAPER }, { claim: "It reaches 99.1%", quote: oracle, source: PAPER }] });
 	const [saved] = result.saved as { id: string }[];
 	assert.equal((result.rejected as unknown[]).length, 1);
