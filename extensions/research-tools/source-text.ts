@@ -1,0 +1,178 @@
+import { resolve } from "node:path";
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
+
+export type ReadAs = "index record" | "page" | "file";
+export type SourceText = { source: string; title?: string; titleIsOfficial?: boolean; authors?: string[]; published?: string; readAs: ReadAs; text: string };
+
+const MAX_CHARS = 30_000_000;
+const TRACKING_PARAMETER = /^(?:utm_\w+|gclid|fbclid|ref|source)$/i;
+
+/** One key per source, so that abs, pdf, html and DOI links to the same paper match. */
+export function sourceKey(source: string): string {
+	const value = source.trim();
+	const arxiv = /(?:arxiv\.org\/(?:abs|pdf|html)\/|alphaxiv\.org\/(?:abs|overview)\/|^arxiv:\s*|10\.48550\/arxiv\.|^)(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?(?:[?#].*)?$/i.exec(value);
+	if (arxiv) return `arxiv:${arxiv[1]}`;
+	const doi = /^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i.exec(value)?.[1];
+	if (doi) return `doi:${decode(doi).toLowerCase().replace(/[.,;]+$/, "")}`;
+	try {
+		const url = new URL(value);
+		if (!/^https?:$/.test(url.protocol)) return value;
+		for (const name of [...url.searchParams.keys()]) if (TRACKING_PARAMETER.test(name)) url.searchParams.delete(name);
+		url.searchParams.sort();
+		return `${url.hostname.replace(/^www\./, "")}${decode(url.pathname).replace(/\/+$/, "")}${url.search}`;
+	} catch {
+		return `file:${value}`;
+	}
+}
+
+function decode(text: string): string {
+	try { return decodeURIComponent(text); } catch { return text; }
+}
+
+/**
+ * Text reduced to letters, digits, and the marks that change a number, with the position of each
+ * kept character. Quotes then match across line wraps, Markdown, LaTeX and typographic marks.
+ */
+export function comparable(text: string): { value: string; positions: number[] } {
+	let value = "";
+	const positions: number[] = [];
+	const source = text.replace(/\\times/g, "×     ").replace(/\]\((?:https?:|\/|#)[^)\s]*\)/g, (link) => " ".repeat(link.length));
+	for (let index = 0; index < source.length; index += 1) {
+		const code = source.codePointAt(index)!;
+		const char = String.fromCodePoint(code);
+		if (char === "." || char === ",") {
+			// Keep a decimal point; drop thousands separators and sentence punctuation.
+			if (char === "." && /\d/.test(source[index - 1] ?? "") && /\d/.test(source[index + 1] ?? "")) { value += "."; positions.push(index); }
+			continue;
+		}
+		for (const part of (char === "×" ? "x" : char.normalize("NFKD")).toLowerCase()) {
+			if (/[\p{L}\p{N}%]/u.test(part)) { value += part; for (let unit = 0; unit < part.length; unit += 1) positions.push(index); }
+		}
+		if (char.length > 1) index += 1;
+	}
+	return { value, positions };
+}
+
+/** Finds a quote in text. An ellipsis may stand for omitted words; every part must appear, in order. */
+export function findQuote(text: string, quote: string): { start: number; end: number } | undefined {
+	const parts = quote.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/).map((part) => comparable(part).value).filter(Boolean);
+	if (!parts.length || (parts.length > 1 && parts.some((part) => part.length < 12))) return undefined;
+	const { value, positions } = comparable(text);
+	let from = 0, start = -1, end = -1;
+	for (const part of parts) {
+		const at = findWhole(value, part, from);
+		if (at < 0) return undefined;
+		if (start < 0) start = positions[at]!;
+		end = positions[at + part.length - 1]! + 1;
+		from = at + part.length;
+	}
+	return { start, end };
+}
+
+/** A match must not begin or end inside a number: "8%" is not in "18%". */
+function findWhole(text: string, part: string, from: number): number {
+	const digit = /[\d.]/;
+	for (let at = text.indexOf(part, from); at >= 0; at = text.indexOf(part, at + 1)) {
+		const cutsStart = /\d/.test(part[0]!) && digit.test(text[at - 1] ?? "");
+		const cutsEnd = /\d/.test(part.at(-1)!) && digit.test(text[at + part.length] ?? "");
+		if (!cutsStart && !cutsEnd) return at;
+	}
+	return -1;
+}
+
+/** What this session has opened. Search result pages are left out because they mix several sources. */
+export class SourceTexts {
+	private readonly byKey = new Map<string, SourceText[]>();
+	private size = 0;
+	/** Files the agent wrote itself are not sources, wherever it saved them. */
+	readonly written = new Set<string>();
+
+	add(entry: SourceText, aliases: string[] = []): void {
+		if (!entry.text.trim()) return;
+		const keys = new Set([entry.source, ...aliases].map(sourceKey));
+		for (const key of keys) {
+			const texts = this.byKey.get(key) ?? [];
+			if (texts.some((known) => known.text === entry.text)) continue;
+			this.byKey.set(key, [...texts, entry]);
+		}
+		this.size += entry.text.length;
+		// Drop the oldest sources first; the agent can open them again.
+		for (const [key, texts] of this.byKey) {
+			if (this.size <= MAX_CHARS || keys.has(key)) break;
+			this.byKey.delete(key);
+			this.size -= texts.reduce((sum, text) => sum + text.text.length, 0);
+		}
+	}
+
+	get(source: string): SourceText[] {
+		return this.byKey.get(sourceKey(source)) ?? [];
+	}
+
+	/** Every opened source that contains the quote. */
+	containing(quote: string): SourceText[] {
+		const found = new Map<string, SourceText>();
+		for (const entry of new Set([...this.byKey.values()].flat())) if (findQuote(entry.text, quote)) found.set(sourceKey(entry.source), found.get(sourceKey(entry.source)) ?? entry);
+		return [...found.values()];
+	}
+
+	sources(): string[] {
+		return [...new Set([...this.byKey.values()].flat().map((entry) => entry.source))];
+	}
+}
+
+type ToolResult = { toolName: string; input: Record<string, unknown>; content: { type: string; text?: string }[]; details?: unknown; isError?: boolean };
+
+/** Registers the text of one tool result under the source it came from. */
+export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: string): void {
+	if (event.isError) return;
+	if (event.toolName === "write" || event.toolName === "edit") {
+		const path = stringValue(event.input.path ?? event.input.file_path);
+		if (path) texts.written.add(resolve(cwd, path));
+		return;
+	}
+	const text = event.content.map((part) => (part.type === "text" ? part.text ?? "" : "")).join("\n");
+	const details = recordValue(event.details);
+	const { input } = event;
+	if (event.toolName === "fetch_content") {
+		const urls = arrayValue(details.urls);
+		// Several URLs return only a list of titles. Other modes return a model's words, not the page's.
+		if (urls.length !== 1 || details.error || details.successful === 0 || input.prompt || !/^(?:readable|raw)$/.test(String(details.mode ?? input.mode ?? "readable"))) return;
+		texts.add({ source: String(urls[0]), title: stringValue(details.title), readAs: "page", text });
+	} else if (event.toolName === "get_search_content") {
+		const url = stringValue(details.url);
+		if (url && details.matchCount !== 0) texts.add({ source: url, title: stringValue(details.title), readAs: "page", text });
+	} else if (event.toolName === "feynman_science_database_search") {
+		for (const item of [...arrayValue(details.results), ...arrayValue(details.records)]) {
+			const record = recordValue(item);
+			const links = Object.entries(record).filter(([name]) => /^(?:url|.*_url|.*Url|doi|arxiv_id|id_versioned)$/.test(name)).map(([, value]) => stringValue(value)).filter((value): value is string => Boolean(value));
+			const external = recordValue(record.externalIds);
+			for (const id of [external.ArXiv, external.DOI]) if (typeof id === "string") links.push(id);
+			const source = links.find((link) => /arxiv\.org\/abs/.test(link)) ?? links.find((link) => /^https?:/.test(link)) ?? links[0];
+			if (!source) continue;
+			const published = [record.published, record.publicationDate, record.publication_date, record.year, record.publicationYear].map((value) => String(value ?? "")).find((value) => /^\d{4}/.test(value));
+			const body = Object.values(record).flatMap(function strings(value: unknown): string[] {
+				return typeof value === "string" ? [value] : typeof value === "number" ? [String(value)] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
+			}).join("\n");
+			texts.add({ source, title: stringValue(record.title), titleIsOfficial: true, authors: arrayValue(record.authors).map((author) => stringValue(author) ?? stringValue(recordValue(author).name)).filter((name): name is string => Boolean(name)), published: published?.slice(0, 10), readAs: "index record", text: body }, links);
+		}
+	} else if (event.toolName === "alpha_get_paper" && input.fullText === true) {
+		if (typeof input.paper === "string") texts.add({ source: input.paper, readAs: "page", text });
+	} else if (event.toolName === "read" || event.toolName === "document_parse") {
+		const path = stringValue(input.path ?? input.file_path)?.replace(/^@/, "");
+		// The agent's own notes and drafts are not sources.
+		if (!path || texts.written.has(resolve(cwd, path)) || /(?:^|\/)(?:outputs|papers|notes|\.feynman)\//.test(path)) return;
+		texts.add({ source: resolve(cwd, path), readAs: "file", text }, [path]);
+	}
+}
+
+export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
+	const texts = new SourceTexts();
+	pi.on("tool_result", (event, ctx) => {
+		captureSourceText(texts, event as unknown as ToolResult, ctx.cwd);
+		return undefined;
+	});
+	return texts;
+}

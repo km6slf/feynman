@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, sentences } from "../extensions/research-tools/fact-ledger.js";
+import { captureSourceText, findQuote, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+
+const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
+const page = (url: string, text: string, extra: Record<string, unknown> = {}) => ({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }], details: { urls: [url], successful: 1, title: "A page", mode: "readable", ...extra } });
+
+function opened(...events: Parameters<typeof captureSourceText>[1][]): SourceTexts {
+	const texts = new SourceTexts();
+	for (const event of events) captureSourceText(texts, event, "/work");
+	return texts;
+}
+const oracle = "On GSM8K with Qwen2.5-1.5B, Oracle@N rises from 52.9% at N = 1 to 96.4% at N = 64.";
+const save = (texts: SourceTexts, claim: string, quote: string, source: string) => checkFact(texts, { claim, quote, source });
+const problem = (result: ReturnType<typeof checkFact>) => ("problem" in result ? result.problem : "");
+const fact = (result: ReturnType<typeof checkFact>): Fact => { assert.ok("fact" in result, problem(result)); return result.fact; };
+
+test("a quote credited to the wrong source is refused and the right source is named", () => {
+	const texts = opened(page(PAPER, `Intro. ${oracle} More.`), page(REPO, "How to measure pass@1 and pass@k."));
+	assert.match(problem(save(texts, "Oracle@N reaches 96.4%", oracle, REPO)), /not in .*measuring\.md. It is in: .*sampling\.pdf/);
+	assert.equal(fact(save(texts, "Oracle@N reaches 96.4%", oracle, PAPER)).source, PAPER);
+});
+
+test("notes, search pages, answers and files the agent wrote are not sources", () => {
+	const quote = "Latent reasoning cuts inference energy by 45.2% in all tests.";
+	const read = (path: string) => ({ toolName: "read", input: { path }, content: [{ type: "text", text: quote }] });
+	const texts = opened(
+		read("outputs/.drafts/x-research.md"),
+		{ toolName: "write", input: { path: "tmp/page.txt", content: quote }, content: [{ type: "text", text: "ok" }] }, read("tmp/page.txt"),
+		{ toolName: "web_search", input: {}, content: [{ type: "text", text: `https://arxiv.org/abs/2502.05171 ${quote}` }], details: { queries: ["x"] } },
+		page("https://arxiv.org/abs/2502.05171", quote, { mode: "answer" }),
+		{ ...page("https://arxiv.org/abs/2502.05171", quote), isError: true },
+	);
+	assert.deepEqual(texts.sources(), []);
+	assert.match(problem(save(texts, "Cuts energy 45.2%", quote, "https://arxiv.org/abs/2502.05171")), /No text from this source/);
+	assert.equal(opened(read("data/results.csv")).sources().length, 1);
+});
+
+test("a claim must use the figures, scale and currency of its quote", () => {
+	const quote = "Revenue for the quarter was $4.2 million, up 8% from €3.9 million a year earlier.";
+	const texts = opened(page(PAPER, quote));
+	fact(save(texts, "Revenue was $4.2M, up 8 percent", quote, PAPER));
+	assert.match(problem(save(texts, "Revenue was $4.2 billion", quote, PAPER)), /does not state \$4\.2 billion/);
+	assert.match(problem(save(texts, "Revenue was €4.2 million", quote, PAPER)), /does not state/);
+	assert.match(problem(save(texts, "Revenue rose 31%", quote, PAPER)), /does not state 31 %/);
+	assert.match(problem(save(texts, "Revenue rose 8%", "Revenue rose 8%", PAPER)), /too short|not in the text/);
+});
+
+test("quotes match across line wraps, Markdown and LaTeX but not inside other numbers", () => {
+	assert.ok(findQuote("performance of a **$14\\times$ larger**\nmodel [in tests](https://a.b/c)", "a 14× larger model in tests"));
+	assert.ok(findQuote("accuracy was high in most of the trials we ran, and it later fell sharply", "accuracy was high in most … it later fell sharply"));
+	assert.equal(findQuote("more than 18% better than before", "8% better than before"), undefined);
+	assert.equal(findQuote("fell by 1.5 points overall", "fell by 15 points overall"), undefined);
+	assert.equal(findQuote("it later fell sharply after accuracy was high in most", "accuracy was high in most … it later fell sharply"), undefined);
+});
+
+test("links to the same paper are one source", () => {
+	for (const link of ["https://arxiv.org/pdf/2408.03314v2", "https://arxiv.org/html/2408.03314", "arXiv:2408.03314", "https://doi.org/10.48550/arXiv.2408.03314", "2408.03314"]) assert.equal(sourceKey(link), "arxiv:2408.03314", link);
+	assert.equal(sourceKey("https://www.example.com/a/?utm_source=x"), sourceKey("https://example.com/a"));
+	assert.notEqual(sourceKey("https://example.com/a?id=1"), sourceKey("https://example.com/a?id=2"));
+});
+
+test("an index record supplies the official title and authors", () => {
+	const text = "We show an improvement of 21.6 points on the test set.";
+	const texts = opened({ toolName: "feynman_science_database_search", input: {}, content: [], details: { results: [{ title: "The Full Official Title", authors: ["Ada First", "Bo Second"], abs_url: "https://arxiv.org/abs/2408.15240", published: "2024-08-27T00:00:00Z", abstract: text }] } });
+	const saved = fact(save(texts, "Improves by 21.6 points", text, "https://arxiv.org/pdf/2408.15240"));
+	assert.deepEqual([saved.title, saved.published, saved.read_as], ["The Full Official Title", "2024-08-27", "index record"]);
+	const { report } = renderReport(`It improves by 21.6 points [${saved.id}].`, new Map([[saved.id, saved]]));
+	assert.match(report, /21\.6 points \[1\]\./);
+	assert.match(report, /1\. Ada First et al\., 2024-08-27\. The Full Official Title\. https:\/\/arxiv\.org\/abs\/2408\.15240/);
+});
+
+test("a draft is checked sentence by sentence", () => {
+	const other = "The study covered 1,250 patients in 14 hospitals across the region.";
+	const texts = opened(page(PAPER, oracle), page(REPO, other));
+	const a = fact(save(texts, "Oracle@N reaches 96.4%", oracle, PAPER)), b = fact(save(texts, "1,250 patients took part", other, REPO));
+	const facts = new Map([[a.id, a], [b.id, b]]);
+	assert.equal(checkDraft(`Oracle@N reaches 96.4% at N = 64. [${a.id}] The study had 1250 patients [${b.id}].`, facts).blocking, 0);
+	const swapped = checkDraft(`Oracle@N reaches 96.4% [${b.id}]. The study had 1250 patients [${a.id}].`, facts).problems.figuresNotInFact;
+	assert.deepEqual(swapped.map((row) => row.savedAs), [[a.id], [b.id]]);
+	const bad = checkDraft("It reaches 71.4%. It rose 9.9% (not checked against the full text). See [F000000].", facts);
+	assert.deepEqual([bad.problems.figuresWithoutFact.length, bad.problems.unknownFacts.length, bad.labelled.length], [1, 1, 1]);
+	assert.equal(checkDraft("```\n99.9%\n```\n## Sources\n1. Title 45.6%", facts).blocking, 0);
+	assert.deepEqual(sentences("One is 5%. [F1a2b3c] Two is 6% (e.g. here). Three."), ["One is 5%. [F1a2b3c]", "Two is 6% (e.g. here).", "Three."]);
+});
+
+test("quantities separate figures from prose numbers", () => {
+	assert.deepEqual(quantities("In 2025, 3 of 14B models (GPT-4, o1) gained 25 basis points [3, 4] at $5").filter((q) => !q.minor).map((q) => q.value + q.unit), ["14b", "25bp", "5"]);
+});
+
+test("the tools save, refuse to write a report with an unsupported figure, then write it", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "facts-"));
+	type Tool = { name: string; execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> };
+	const tools = new Map<string, Tool>(); let hook: (event: unknown, ctx: unknown) => void = () => {};
+	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (_name: string, handler: typeof hook) => { hook = handler; } } as never);
+	const run = async (name: string, params: unknown) => (await tools.get(name)!.execute("1", params, undefined, undefined, { cwd: dir })).details;
+	hook(page(PAPER, oracle), { cwd: dir });
+	const ledger = "outputs/.drafts/x-facts.jsonl";
+	const result = await run("feynman_fact_save", { ledger, facts: [{ claim: "Oracle@N reaches 96.4%", quote: oracle, source: PAPER }, { claim: "It reaches 99.1%", quote: oracle, source: PAPER }] });
+	const [saved] = result.saved as { id: string }[];
+	assert.equal((result.rejected as unknown[]).length, 1);
+	writeFileSync(join(dir, "d.md"), `# T\n\nIt reaches 96.4% [${saved!.id}]. It cuts cost 45.2% [${saved!.id}].\n`);
+	assert.deepEqual([(await run("feynman_fact_check", { path: "d.md", ledger, output: "outputs/x.md" })).ok], [false]);
+	assert.throws(() => readFileSync(join(dir, "outputs/x.md")));
+	writeFileSync(join(dir, "d.md"), `# T\n\nIt reaches 96.4% [${saved!.id}].\n`);
+	assert.equal((await run("feynman_fact_check", { path: "d.md", ledger, output: "outputs/x.md" })).ok, true);
+	assert.match(readFileSync(join(dir, "outputs/x.md"), "utf8"), /96\.4% \[1\]\.\n\n## Sources\n\n1\. A page\. https/);
+	assert.match(readFileSync(join(dir, "outputs/x.evidence.md"), "utf8"), /52\.9% at N = 1/);
+	// An entry edited by hand is dropped, because its ID no longer matches its content.
+	const text = readFileSync(join(dir, ledger), "utf8");
+	assert.equal(parseLedger(text.replace("reaches 96.4%", "reaches 99.4%")).damaged.length, 1);
+});
