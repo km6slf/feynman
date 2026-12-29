@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -144,7 +144,7 @@ const tagsIn = (text: string): string[] => [...text.matchAll(FACT_TAG)].flatMap(
 /** Splits prose into sentences and keeps a tag that follows the full stop with its sentence. */
 export function sentences(line: string): string[] {
 	if (/^\s*\|/.test(line)) return [line];
-	const parts = line.split(/(?<=[.!?][)"”*_]*(?:\s?\[F[^\]]*\])*)\s+(?=[\p{Lu}"“(*_[])/u);
+	const parts = line.split(/(?<!\b(?:adj|approx|avg|cf|corp|e\.g|est|excl|i\.e|inc|incl|vs)\.)(?<=[.!?][)"”*_]*(?:\s?\[F[^\]]*\])*)\s+(?=[\p{Lu}"“(*_[])/u);
 	return parts.reduce<string[]>((all, part) => {
 		const lead = /^(?:\[F[^\]]*\]\s*|\((?:not checked|our |unverified)[^)]*\)[.\s]*)+/i.exec(part)?.[0] ?? "";
 		if (lead && all.length) all[all.length - 1] += ` ${lead.trim()}`;
@@ -268,8 +268,33 @@ async function readLedger(path: string): Promise<string> {
 	}
 }
 
+/**
+ * Moves reports that were copied or written past the check back to the drafts. Only `outputs/<slug>.md`
+ * next to a ledger of the same name counts, and only while it holds fact IDs or has no evidence file.
+ */
+export async function returnUncheckedReports(cwd: string): Promise<string[]> {
+	const outputs = resolve(cwd, "outputs"), moved: string[] = [];
+	for (const name of await readdir(resolve(outputs, ".drafts")).catch(() => [])) {
+		const slug = /^(.+)-facts\.jsonl$/.exec(name)?.[1];
+		if (!slug) continue;
+		const path = resolve(outputs, `${slug}.md`);
+		const [report, evidence] = await Promise.all([readFile(path, "utf8").catch(() => ""), readFile(resolve(outputs, `${slug}.evidence.md`), "utf8").catch(() => "")]);
+		if (!report || (evidence && report.search(FACT_TAG) < 0)) continue;
+		const to = resolve(outputs, ".drafts", `${slug}-unchecked.md`);
+		await rename(path, to);
+		moved.push(to);
+	}
+	return moved;
+}
+
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const texts = registerSourceCapture(pi);
+	pi.on("tool_result", async (event, ctx) => {
+		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
+		const moved = await returnUncheckedReports(ctx.cwd).catch(() => []);
+		if (!moved.length) return undefined;
+		return { content: [...event.content, { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
+	});
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
 

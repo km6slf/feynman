@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, sentences } from "../extensions/research-tools/fact-ledger.js";
+import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 
@@ -131,6 +131,25 @@ test("table figures keep their scale, and a chance near miss does not make a rig
 	assert.deepEqual([wrong.wrongCalculations.length, wrong.calculationsNotReproduced.length], [0, 1]);
 });
 
+test("a report that was copied past the check goes back to the drafts", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "unchecked-")), at = (path: string) => join(cwd, "outputs", path);
+	mkdirSync(at(".drafts"), { recursive: true });
+	writeFileSync(at(".drafts/deal-facts.jsonl"), "");
+	writeFileSync(at("other.md"), "Notes with [F1a2b3c]");
+	writeFileSync(at("deal.md"), "Sales were $5 [F1a2b3c].");
+	writeFileSync(at("deal.evidence.md"), "quotes");
+	assert.deepEqual(await returnUncheckedReports(cwd), [at(".drafts/deal-unchecked.md")]);
+	assert.deepEqual([existsSync(at("deal.md")), existsSync(at("other.md")), readFileSync(at(".drafts/deal-unchecked.md"), "utf8")], [false, true, "Sales were $5 [F1a2b3c]."]);
+	writeFileSync(at("deal.md"), "Sales were $5 [1].");
+	assert.deepEqual(await returnUncheckedReports(cwd), []);
+	assert.deepEqual(await returnUncheckedReports(join(cwd, "missing")), []);
+});
+
+test("an abbreviation does not end a sentence", () => {
+	assert.equal(sentences("Guidance: adj. EPS $2.75, incl. VIZIO, vs. Costco [F1a2b3c].").length, 1);
+	assert.equal(sentences("Sales rose 5%. Margins fell.").length, 2);
+});
+
 test("a quote may end at a number that another number follows, but not inside one", () => {
 	const text = "We operated 774 gas stations at the end of 2026.\n\n4\n\nPaid members 84,100 81,000 76,200\n\n1 Includes 1,010 others and a rate of 18% or 0.85";
 	for (const quote of ["We operated 774 gas stations at the end of 2026.", "Paid members 84,100 81,000 76,200", "81,000 76,200"]) assert.ok(findQuote(text, quote), quote);
@@ -244,10 +263,11 @@ test("section numbers and version names are not figures, but results next to a n
 test("the tools save, refuse to write a report with an unsupported figure, then write it", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "facts-"));
 	type Tool = { name: string; execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> };
-	const tools = new Map<string, Tool>(); let hook: (event: unknown, ctx: unknown) => void = () => {};
-	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (name: string, handler: typeof hook) => { if (name === "tool_result") hook = handler; } } as never);
+	const tools = new Map<string, Tool>(); type Hook = (event: unknown, ctx: unknown) => Promise<{ content: { text: string }[] } | undefined>;
+	const hooks: Hook[] = [], hook = async (event: unknown) => (await Promise.all(hooks.map((handler) => handler(event, { cwd: dir })))).filter(Boolean);
+	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (name: string, handler: Hook) => { if (name === "tool_result") hooks.push(handler); }, getActiveTools: () => [] } as never);
 	const run = async (name: string, params: unknown) => (await tools.get(name)!.execute("1", params, undefined, undefined, { cwd: dir })).details;
-	hook(page(PAPER, oracle), { cwd: dir });
+	await hook(page(PAPER, oracle));
 	const ledger = "outputs/.drafts/x-facts.jsonl";
 	writeFileSync(join(dir, "d.md"), "It reaches 96.4%.\n");
 	const before = await run("feynman_fact_check", { path: "d.md", ledger });
@@ -258,10 +278,16 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	writeFileSync(join(dir, "d.md"), `# T\n\nIt reaches 96.4% [${saved!.id}]. It cuts cost 45.2% [${saved!.id}].\n`);
 	assert.deepEqual([(await run("feynman_fact_check", { path: "d.md", ledger, output: "outputs/x.md" })).ok], [false]);
 	assert.throws(() => readFileSync(join(dir, "outputs/x.md")));
+	// The agent copies the draft into place instead of fixing it.
+	const bash = { toolName: "bash", input: { command: "cp d.md outputs/x.md" }, content: [{ type: "text", text: "copied" }] };
+	writeFileSync(join(dir, "outputs/x.md"), readFileSync(join(dir, "d.md"), "utf8"));
+	assert.match((await hook(bash))[0]!.content.at(-1)!.text, /not built by feynman_fact_check/);
+	assert.equal(existsSync(join(dir, "outputs/x.md")), false);
 	writeFileSync(join(dir, "d.md"), `# T\n\nIt reaches 96.4% [${saved!.id}].\n`);
 	assert.equal((await run("feynman_fact_check", { path: "d.md", ledger, output: "outputs/x.md" })).ok, true);
 	assert.match(readFileSync(join(dir, "outputs/x.md"), "utf8"), /96\.4% \[1\]\.\n\n## Sources\n\n1\. A page\. https/);
 	assert.match(readFileSync(join(dir, "outputs/x.evidence.md"), "utf8"), /52\.9% at N = 1/);
+	assert.deepEqual(await hook(bash), []);
 	// An entry edited by hand is dropped, because its ID no longer matches its content.
 	const text = readFileSync(join(dir, ledger), "utf8");
 	assert.equal(parseLedger(text.replace("reaches 96.4%", "reaches 99.4%")).damaged.length, 1);
