@@ -23,7 +23,8 @@ function operand(value: string, unit: string, inputs: Quantity[]): number | unde
 	if (!unit && (number === 1 || number === 100)) return number;
 	const amounts = inputs.map(amount).filter(Number.isFinite);
 	const precise = value.replace(/\D/g, "").replace(/^0+/, "").length >= 3;
-	for (const scale of unit ? [SCALES[unit]!] : precise ? Object.values(SCALES) : [1]) {
+	// "4.4" can stand for $4.4 billion, but only exactly.
+	for (const scale of unit ? [SCALES[unit]!] : precise || value.includes(".") ? Object.values(SCALES) : [1]) {
 		const near = amounts.filter((item) => Math.abs(item - number * scale) <= (precise ? 0.5001 * step * scale : 0)).sort((a, b) => Math.abs(a - number * scale) - Math.abs(b - number * scale));
 		if (near.length) return near[0];
 	}
@@ -149,4 +150,24 @@ export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "",
 	if (best && best.off <= 0.6) return amounts <= FEW_AMOUNTS ? { figure, status: "matches", working: best.working } : { figure, status: "not reproduced", closest: `${best.working}; write the formula if this is it` };
 	if (near && amounts <= FEW_AMOUNTS) return { figure, status: "wrong", working: near };
 	return { figure, status: "not reproduced", ...(near ? { closest: near } : {}) };
+}
+
+const UNREPEATED_LABEL = /our calculation, not repeated by code\s*[:;,]\s*((?:[^()[\]]|\((?:[^()[\]]|\([^()]*\))*\)|\[F[^\]]*\])*)/gi;
+
+/**
+ * Agents also put "not repeated by code" on calculations that code can repeat. This works out the formula in each
+ * such label from saved figures, and removes the words when every formula gives the figure in front of the label.
+ */
+export function confirmLabels(markdown: string, inputs: Quantity[], read: (text: string) => Quantity[]): { text: string; worked: Map<string, string> } {
+	const worked = new Map<string, string>();
+	const text = markdown.replace(UNREPEATED_LABEL, (label: string, body: string, at: number) => {
+		const before = markdown.slice(Math.max(0, at - 160), at).split("\n").at(-1)!.replace(/\[F[^\]]*\]/g, " ");
+		const stated = read(before).filter((item) => !item.minor).at(-1), written = formulas(body, inputs);
+		if (!stated || !written.length || written.some(({ result }) => result === undefined)) return label;
+		const results = written.map((formula) => recalculate(stated, inputs, formula.text));
+		if (!results.every(({ status, working }, index) => status === "matches" && working === written[index]!.text)) return label;
+		worked.set(results[0]!.figure, written.map((formula) => formula.text).join("; "));
+		return label.replace(/, not repeated by code/i, "");
+	});
+	return { text, worked };
 }

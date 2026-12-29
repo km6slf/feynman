@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
-import { amount, type Calculation, recalculate } from "./calculations.js";
+import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, statesDate } from "./periods.js";
@@ -257,7 +257,8 @@ function link(source: string): string {
 
 /** Replaces fact IDs with numbered citations and builds Sources and the evidence file from the ledger. */
 export function renderReport(markdown: string, facts: Map<string, Fact>): { report: string; evidence: string } {
-	const lines = withTags(markdown, facts).split("\n");
+	const saved = [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
+	const confirmed = confirmLabels(withTags(markdown, facts), saved, quantities), lines = confirmed.text.split("\n");
 	const from = lines.findIndex((line) => /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b/i.test(line));
 	if (from >= 0) {
 		const next = lines.findIndex((line, index) => index > from && /^#{1,6}\s/.test(line));
@@ -290,11 +291,11 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 		return { number: numbers.get(key)!, text: `${lead ? `${lead}. ` : ""}${named.title ?? "(untitled)"}. ${link(named.source)}`, list };
 	});
 	const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|");
-	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => [...new Map(calculations!.map((item) => [item.figure, item])).values()].map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : "not reproduced from the cited facts"} | ${line} |`));
+	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => [...new Map(calculations!.map((item) => [item.figure, item])).values()].filter((item) => item.status === "matches" || confirmed.worked.has(item.figure) || !saved.some((known) => known.text.replace(/\s+/g, " ").replace(/^\D+/, "") === item.figure.replace(/^\D+/, ""))).map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : confirmed.worked.has(item.figure) ? cell(confirmed.worked.get(item.figure)!) : "not reproduced from the cited facts"} | ${line} |`));
 	const evidence = ["# Evidence", "", "Each quote below was matched by code against text fetched from the source. The match shows that the source contains these words, not that the claim interprets them correctly.",
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
 			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}"${fact.columns?.length ? ` (columns: ${cell(showColumns(fact.columns))})` : ""} | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
-		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of the facts cited with it.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
+		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of saved facts.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
 	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { formulas, recalculate } from "../extensions/research-tools/calculations.js";
+import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
@@ -468,4 +468,12 @@ test("two shares of two measures are not one share", () => {
 	assert.deepEqual(mixedMeasures("It is concentrated (U.S./Canada ~83–86% of sales).", facts), ["86% is of net sales, 83% is of operating income"]);
 	assert.deepEqual(mixedMeasures("It made 86% of net sales and 83% of operating income there.", facts), []);
 	assert.deepEqual(mixedMeasures("It made 86% of its sales there.", facts), []);
+});
+
+test("a calculation that code can repeat loses the label that says it was not repeated", () => {
+	const inputs = quantities("$11,685 million, $297,247 million, $4.4 billion, $3.8 billion").filter((item) => !item.minor);
+	const label = (text: string) => confirmLabels(text, inputs, quantities).text;
+	assert.equal(label("Margin was 3.93% [our calculation, not repeated by code: 11,685 ÷ 297,247]."), "Margin was 3.93% [our calculation: 11,685 ÷ 297,247].");
+	assert.equal(label("Fees grew +15.8% (our calculation, not repeated by code: 4.4 ÷ 3.8 − 1 [F111111])."), "Fees grew +15.8% (our calculation: 4.4 ÷ 3.8 − 1 [F111111]).");
+	for (const text of ["Margin was 4.93% (our calculation, not repeated by code: 11,685 ÷ 297,247).", "Margin was 3.93% (our calculation, not repeated by code: 11,999 ÷ 305,318).", "The median was 3.93% (our calculation, not repeated by code: median of 12 values)."]) assert.equal(label(text), text);
 });
