@@ -103,6 +103,20 @@ export function findQuote(text: string, quote: string): { start: number; end: nu
 
 /** The passage where a quote that does not match starts like the text, so that it can be copied exactly. */
 export function nearestPassage(text: string, quote: string): string | undefined {
+	const size = Math.min(400, quote.length + 80), begins = passageWithSameBeginning(text, quote, size);
+	// A row of a table is known by its figures, and its first words can occur in many places.
+	const figures = [...new Set(quote.match(/\d[\d,.]{2,}\d/g) ?? [])], shared = (part: string) => figures.filter((figure) => part.includes(figure)).length;
+	if (figures.length < 2 || (begins && shared(begins) * 2 >= figures.length)) return begins;
+	const plain = withoutTags(text).replace(/\s+/g, " ");
+	let best = "", most = Math.max(1, shared(begins ?? ""));
+	for (const figure of figures) for (let at = plain.indexOf(figure), tries = 0; at >= 0 && tries < 50; at = plain.indexOf(figure, at + 1), tries++) {
+		const part = plain.slice(Math.max(0, at - 80), at + size), count = shared(part);
+		if (count > most) { best = part; most = count; }
+	}
+	return best.trim() || begins;
+}
+
+function passageWithSameBeginning(text: string, quote: string, length: number): string | undefined {
 	const { value, positions } = comparable(text), wanted = comparable(quote).value;
 	let low = 0, high = wanted.length;
 	while (low < high) {
@@ -112,7 +126,7 @@ export function nearestPassage(text: string, quote: string): string | undefined 
 	if (low < 10) return undefined;
 	const start = positions[value.indexOf(wanted.slice(0, low))]!;
 	// Table cells can take up much more room than their text.
-	return withoutTags(text.slice(start, start + 8000)).replace(/\s+/g, " ").trim().slice(0, Math.min(400, quote.length + 80));
+	return withoutTags(text.slice(start, start + 8000)).replace(/\s+/g, " ").trim().slice(0, length);
 }
 
 function findParts(text: string, quote: string, read: typeof comparable): { start: number; end: number } | undefined {

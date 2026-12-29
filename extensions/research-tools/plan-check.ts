@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const HEADING = "## The user's question, word for word";
+export const QUESTION_HEADING = "## The user's question, word for word";
 const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const SEVERAL = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:most|recent|latest|last|past|previous|full|complete|completed|consecutive|fiscal|financial|calendar)\s+){1,5}(years?|quarters?)\b|\b(?:last|past|previous|latest)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:full|complete|completed|consecutive|fiscal|financial|calendar)\s+){0,3}(years?|quarters?)\b/i;
 /** Only when the clause that ends in "if available" is about a period: "FY2025 figures if available", not "FY2025 sales, by region if available". */
@@ -23,7 +23,7 @@ const yearsIn = (text: string) => new Set([...text.matchAll(/\b(?:FY\s?|fiscal (
 
 /** What a plan or brief leaves out of the question, or states without having looked. */
 export function planProblems(question: string, text: string): string[] {
-	const own = text.split(HEADING)[0]!, asked = periodsAsked(question), problems: string[] = [];
+	const own = text.split(QUESTION_HEADING)[0]!, asked = periodsAsked(question), problems: string[] = [];
 	const lines = own.split("\n").map((line) => line.trim()).filter((line) => line && !line.includes(question));
 	if (asked && /year/i.test(asked.words)) {
 		const years = yearsIn(lines.join("\n"));
@@ -41,8 +41,8 @@ export function planProblems(question: string, text: string): string[] {
 
 /** Puts the exact question at the end of each plan and researcher brief, because other words can lose part of it. */
 export function withQuestion(question: string, brief: string, whole = false): string {
-	const own = brief.split(HEADING)[0]!.trimEnd();
-	return `${own}\n\n${HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}\n`;
+	const own = brief.split(QUESTION_HEADING)[0]!.trimEnd();
+	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}\n`;
 }
 
 const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retrieved|looked up|fetched)\b/i;

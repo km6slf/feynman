@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { formulas, recalculate } from "../extensions/research-tools/calculations.js";
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
-import { captureSourceText, findQuote, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
+import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
@@ -406,4 +406,40 @@ test("a reader that saves nothing for several pages is reminded, and saving stop
 	assert.deepEqual(read(5), Array(5).fill(undefined));
 	active = [];
 	assert.equal(read(1)[0], undefined);
+});
+
+test("a judgment in the summary must be in the review before the report is written", async () => {
+	const tools = new Map<string, { execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> }>();
+	registerFactLedgerTools({ on() {}, registerTool(tool: { name: string }) { tools.set(tool.name, tool as never); } } as never);
+	const cwd = mkdtempSync(join(tmpdir(), "gate-")), at = (path: string) => join(cwd, "outputs", path);
+	for (const dir of [".drafts", ".plans"]) mkdirSync(at(dir), { recursive: true });
+	const saved = fact(save(opened(page(PAPER, "Acme fees were $5.9 billion. Bolt fees were $6.7 billion.")), "Acme fees were $5.9 billion and Bolt fees $6.7 billion", "Acme fees were $5.9 billion. Bolt fees were $6.7 billion.", PAPER));
+	writeFileSync(at(".drafts/deal-facts.jsonl"), `${JSON.stringify(saved)}\n`);
+	writeFileSync(at(".drafts/deal-cited.md"), `# Deal\n\n## Executive summary\n\nBolt has a smaller, flat fee line of $6.7 billion [${saved.id}].\n\n## Evidence (per fact)\n\n- **${saved.id}** — words of my own [${saved.id}]\n`);
+	const build = async () => (await tools.get("feynman_fact_check")!.execute("1", { path: "outputs/.drafts/deal-cited.md", ledger: "outputs/.drafts/deal-facts.jsonl", output: "outputs/deal.md" }, undefined, undefined, { cwd })).details;
+	const review = (text: string) => writeFileSync(at(".drafts/deal-verification.md"), text);
+	writeFileSync(at(".plans/deal.md"), "Plan\n\n## The user's question, word for word\n\nCompare fees.");
+	assert.match(String((await build()).reviewIncomplete), /run the reviewer first/);
+	review("# Review\n\nAll figures are right.");
+	const held = String((await build()).reviewIncomplete);
+	assert.match(held, /Question coverage[\s\S]*Judgments checked[\s\S]*"smaller", "flat" in: Bolt has/);
+	assert.equal(existsSync(at("deal.md")), false);
+	const coverage = "## Question coverage\n| Item | Figure |\n|---|---|\n| Fees | $6.7 billion |\n";
+	review(`${coverage}\n## Judgments checked\n| Words | Correct? |\n|---|---|\n| smaller | no |\n`);
+	assert.match(String((await build()).reviewIncomplete), /"smaller", "flat"/);
+	review(`${coverage}\n## Judgments checked\n| Words | Correct? |\n|---|---|\n| smaller, flat | no: $6.7 against $5.9 billion |\n`);
+	assert.equal((await build()).reviewIncomplete, undefined);
+	assert.doesNotMatch(readFileSync(at("deal.md"), "utf8"), /words of my own|Review incomplete/);
+});
+
+test("a source that is said not to publish something needs searches, also next to a calculation", () => {
+	const saved = fact(save(opened(page(PAPER, "Fees were 6,750 and revenue 713,163 million.")), "Fees were 6,750 and revenue 713,163 million", "Fees were 6,750 and revenue 713,163 million", PAPER)), facts = new Map([[saved.id, saved]]);
+	const absent = (text: string) => checkDraft(text, facts, new Set()).problems.claimsOfAbsence.length;
+	assert.equal(absent(`Bolt does not publish a fee line; fees are 0.95% (our calculation from [${saved.id}]: 6,750 / 713,163).`), 1);
+	assert.equal(absent(`The share is 0.95% (our calculation, not stated in the release, from [${saved.id}]: 6,750 / 713,163).`), 0);
+});
+
+test("the hint for a refused table row shows the row with the same figures", () => {
+	const text = `Net sales: $674.5 billion, and adjusted EPS of $2.51 are the base for guidance. ${"Other text. ".repeat(60)} Net sales $ 180,554 $ 173,388 4.1 % $ 674,538 $ 642,637 5.0 %`;
+	assert.match(nearestPassage(text, "Net sales $ 674,538 $ 642,637 5.0 % Membership and other income 6,447") ?? "", /674,538 \$ 642,637/);
 });

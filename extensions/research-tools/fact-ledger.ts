@@ -10,6 +10,7 @@ import { amount, type Calculation, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, statesDate } from "./periods.js";
+import { judgmentsIn, missingReview } from "./review-gate.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -176,6 +177,8 @@ export function sentences(line: string): string[] {
 
 /** "X is not disclosed" is a finding that needs a search, although it has no figure to check. */
 const ABSENCE = /\b(?:not|never)(?:\s+[\w-]+){0,2}\s+(?:disclosed|reported|published|stated|broken out|itemi[sz]ed)\b|\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:disclose|report|publish|state|break out)\b|\bno\s+(?:[\w"“”-]+\s+){1,8}(?:is|are|was|were)\s+(?:[\w-]+\s+)?(?:disclosed|reported|published|stated)\b|\bundisclosed\b|\bnot applicable\b|\bnot (?:yet )?(?:extracted|captured|collected|gathered|retrieved|looked up|fetched)\b/i;
+/** Next to a calculation, "not stated" is about the calculated figure. "Does not publish" is about the source. */
+const SOURCE_LACKS = /\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:disclose|report|publish|state|break out)\b/i;
 const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["”](?:\s*(?:,|and|or)\s*)*)+)/i;
 
 type Problem = { columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
@@ -196,7 +199,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned|removed unsupported)/i.test(section)) continue;
 		for (const sentence of sentences(line)) {
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
-			if (ABSENCE.test(sentence) && !CALCULATION.test(sentence) && !/\bderived\b/i.test(sentence)) {
+			if (ABSENCE.test(sentence) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(sentence)) && !/\bderived\b/i.test(sentence)) {
 				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
 				// A search for "eCommerce" also covers "eCommerce sales".
 				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));
@@ -253,6 +256,13 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 	if (from >= 0) {
 		const next = lines.findIndex((line, index) => index > from && /^#{1,6}\s/.test(line));
 		lines.splice(from, (next < 0 ? lines.length : next) - from);
+	}
+	// A list of quotes that an agent typed itself is replaced by the evidence file, whose quotes code has matched.
+	for (let start = lines.length - 1; start >= 0; start--) {
+		if (!/^#{1,6}\s*(?:\d+\.\s*)?evidence\b/i.test(lines[start]!)) continue;
+		const next = lines.findIndex((line, index) => index > start && /^#{1,6}\s/.test(line)), end = next < 0 ? lines.length : next;
+		const own = lines.slice(start + 1, end).filter((line) => /\S/.test(line) && !/^\s*-{3,}\s*$/.test(line));
+		if (own.length && own.filter((line) => /^\s*(?:[-*|]\s*)?\**\[?F[0-9a-f]{6}\b/.test(line)).length * 2 > own.length) lines.splice(start, end - start);
 	}
 	const numbers = new Map<string, number>(), usedBy = new Map<string, Fact[]>();
 	const body = lines.join("\n").replace(FACT_TAG, (_match, list: string) => {
@@ -352,7 +362,7 @@ export async function removeInventedAddresses(cwd: string, sources: string[], re
 }
 
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
-	const texts = registerSourceCapture(pi), built = new Map<string, string>();
+	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
 		const moved = await returnUncheckedReports(ctx.cwd).catch(() => []);
@@ -417,10 +427,19 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const { facts, damaged } = parseLedger(await readLedger(at(ctx?.cwd, params.ledger)));
 			const check = checkDraft(markdown, facts);
 			const ok = check.blocking === 0;
-			const written: string[] = [];
+			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
-			if (ok && params.output) {
-				const { report, evidence } = renderReport(markdown, facts);
+			let held = ok && params.output ? await missingReview(at(ctx?.cwd, params.output), params.ledger, judgments) : undefined, warning = "";
+			if (held) {
+				// Asking the same thing for ever helps nobody: after two new reviews the report is written and says what was not reviewed.
+				const before = heldFor.get(held.path) ?? { reviews: 0, last: "" };
+				const reviews = before.reviews + (held.review && held.review !== before.last ? 1 : 0);
+				heldFor.set(held.path, { reviews, last: held.review });
+				if (reviews > 2) { warning = "> **Review incomplete:** the reviewer did not check every comparison or every part of the question. Check the conclusions against the figures yourself.\n\n"; held = undefined; }
+			}
+			if (ok && params.output && !held) {
+				const rendered = renderReport(markdown, facts), evidence = rendered.evidence;
+				const report = warning ? rendered.report.replace(/^(# .*\n+)?/, (title) => `${title}${warning}`) : rendered.report;
 				const reportPath = at(ctx?.cwd, params.output), evidencePath = reportPath.replace(/(?:\.md)?$/, ".evidence.md");
 				await mkdir(dirname(reportPath), { recursive: true });
 				await Promise.all([writeFile(reportPath, report), writeFile(evidencePath, evidence)]);
@@ -431,7 +450,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
-				...(params.output ? { written: ok ? written : "Nothing was written. Fix the problems above first." } : {}),
+				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
+				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\nRun the reviewer agent with the task text of your workflow, word for word, and add this list to it. Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
+				...(params.output ? { written: ok && !held ? written : `Nothing was written. ${held ? "Complete the review first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
