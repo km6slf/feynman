@@ -50,8 +50,14 @@ export function quantities(text: string): Quantity[] {
 	});
 }
 
+const SCALES: Record<string, number> = { "": 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
+/** "410k" is 410,000 and "$1.2 billion" is "$1,200 million". Percentages and multiples have no such scale. */
+const sameAmount = (a: Quantity, b: Quantity): boolean => {
+	const [x, y] = [a, b].map((item) => Number(item.value) * (SCALES[item.unit] ?? NaN)) as [number, number];
+	return Math.abs(x - y) <= 1e-9 * Math.max(x, y);
+};
 const sameQuantity = (a: Quantity, b: Quantity): boolean =>
-	a.value === b.value && (a.unit === b.unit || !a.unit || !b.unit) && (a.currency === b.currency || !a.currency || !b.currency);
+	(a.currency === b.currency || !a.currency || !b.currency) && (a.value === b.value && (a.unit === b.unit || !a.unit || !b.unit) || sameAmount(a, b));
 const missingFrom = (stated: Quantity[], known: Quantity[]): string[] => [...new Set(stated.filter((item) => !known.some((other) => sameQuantity(item, other))).map((item) => item.text))];
 
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */

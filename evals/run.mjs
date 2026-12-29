@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Research-quality eval: run a Feynman workflow per question in an isolated
 // home + workspace, then score the artifacts deterministically.
-// Usage: node evals/run.mjs --model <provider/model> --models-json <path> [--ids q01,q04] [--workflow lit]
+// Usage: node evals/run.mjs --model <provider/model> --models-json <path> [--web-search-json <path>] [--ids q01,q04] [--workflow lit]
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +15,7 @@ const { values: opt } = parseArgs({
 	options: {
 		model: { type: "string" },
 		"models-json": { type: "string" },
+		"web-search-json": { type: "string" },
 		ids: { type: "string" },
 		workflow: { type: "string", default: "lit" },
 		concurrency: { type: "string", default: "2" },
@@ -68,6 +69,7 @@ async function runQuestion(q) {
 	const work = { root, home: join(root, "home"), ws: join(root, "ws"), tmp: join(root, "tmp") };
 	for (const d of [join(work.home, ".feynman", "agent"), work.ws, work.tmp]) mkdirSync(d, { recursive: true });
 	if (opt["models-json"]) cpSync(resolve(opt["models-json"]), join(work.home, ".feynman", "agent", "models.json"));
+	if (opt["web-search-json"]) cpSync(resolve(opt["web-search-json"]), join(work.home, ".feynman", "agent", "web-search.json"));
 	const t0 = Date.now();
 	console.error(`[${q.id}] start ${root}`);
 	let run = await runFeynman(q, work, ["--prompt", `/${opt.workflow} ${q.question}`]);

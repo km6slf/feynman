@@ -44,6 +44,7 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
 Save steps, not checks:
 - Start with `feynman_fact_check` on the draft: it lists the figures without a fact and the figures their fact does not state. That list, plus the draft's main claims without figures, is your whole task. Work through it from the top.
 - Save facts only for claims that are in the draft. Do not collect other findings from a source, and do not open sources the draft does not need.
+- When you attach a fact from another source than the one the text or table row names, correct the name there too.
 - Open the source that the draft cites for the claim, not a tutorial or survey that repeats it.
 - When the draft has a Sources list, run `feynman_citation_check` on it too. It confirms the identifier and title of every arXiv and DOI entry it does not list as a problem, so spend your time on the ones it lists.
 - Look up all arXiv papers in one call: `source: "arxiv"`, `query: "arxiv_get_papers:<id>,<id>,..."`. The result includes every abstract.

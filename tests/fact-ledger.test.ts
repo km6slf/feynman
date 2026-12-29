@@ -51,6 +51,15 @@ test("a claim must use the figures, scale and currency of its quote", () => {
 	assert.match(problem(save(texts, "Revenue rose 8%", "Revenue rose 8%", PAPER)), /too short|not in the text/);
 });
 
+test("the same amount written with another scale is the same figure", () => {
+	const texts = opened(page(PAPER, "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion."));
+	const quote = "Net income was $1,200 million on 410,000 orders, or 0.5% of sales of $240 billion.";
+	fact(save(texts, "Net income was $1.2 billion on ~410k orders", quote, PAPER));
+	assert.match(problem(save(texts, "Net income was $1.2 million", quote, PAPER)), /does not state \$1\.2 million/);
+	assert.match(problem(save(texts, "Net income was €1.2 billion on 41k orders", quote, PAPER)), /does not state €1\.2 billion, 41 k/);
+	assert.match(problem(save(texts, "Net income was 1,200% higher", "Net income was $1,200 million on 410,000 orders", PAPER)), /does not state/);
+});
+
 test("quotes match across line wraps, Markdown and LaTeX but not inside other numbers", () => {
 	assert.ok(findQuote("performance of a **$14\\times$ larger**\nmodel [in tests](https://a.b/c)", "a 14× larger model in tests"));
 	assert.ok(findQuote("accuracy was high in most of the trials we ran, and it later fell sharply", "accuracy was high in most … it later fell sharply"));
