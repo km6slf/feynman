@@ -197,6 +197,16 @@ async function similarPaper(entry: string): Promise<string | undefined> {
 	} catch { return undefined; }
 }
 
+/** Sources of an earlier draft that exist and that the current source lists no longer hold. */
+export async function droppedRealSources(baseline: string | undefined, current: string): Promise<{ entry: string; foundTitle: string }[]> {
+	const lost = baseline === undefined ? [] : droppedEntries(baseline, current), entries = parseSourceEntries(current);
+	return lost.length ? (await realAmongDropped(lost)).filter(({ foundTitle }) => {
+		// Another copy of the same paper is listed: versions often keep the part before the colon and change the rest.
+		const name = foundTitle.split(":")[0]!;
+		return !(foundTitle.includes(":") && words(name).length >= 2 && entries.some(({ text }) => hasFullTitle(text, name)));
+	}) : [];
+}
+
 function toRecord(value: unknown): SourceRecord | undefined {
 	const record = recordValue(value);
 	const title = stringValue(record.title);
@@ -265,7 +275,7 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
 	const deadUrls = linkProblems("dead"), notOpenedUrls = linkProblems("not_opened");
 	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
-	const lost = baseline === undefined ? [] : droppedEntries(baseline, markdown), droppedButReal = await realAmongDropped(lost);
+	const lost = baseline === undefined ? [] : droppedEntries(baseline, markdown), droppedButReal = await droppedRealSources(baseline, markdown);
 	const lostSources = await Promise.all(lost.map(({ text }) => text.slice(0, 300)).filter((text) => !droppedButReal.some(({ entry }) => entry === text)).slice(0, 20)
 		.map(async (entry) => { const similar = await similarPaper(entry); return similar ? { entry, similarPaper: similar } : { entry }; }));
 	const unchecked = evidence === undefined ? undefined : uncheckedFigures(markdown, evidence);

@@ -214,4 +214,6 @@ test("a dropped source that exists must come back, and an invented one may go", 
 	assert.deepEqual(result.droppedSources.map(({ entry }) => entry.slice(0, 2)), ["3.", "4."]);
 	const restored = (await checkCitations(`${report}\n2. ${TITLES["2505.24864"]} — https://arxiv.org/abs/2505.24864\n\n## Also mentioned\n\n- SpecCoT: Accelerating Chain-of-Thought Reasoning — https://aclanthology.org/2025.x.1.pdf`, draft)) as unknown as { droppedButReal: unknown[] };
 	assert.deepEqual(restored.droppedButReal, []);
+	const otherCopy = (await checkCitations("## Sources\n1. Generative Verifiers: A Conference Version — https://live.example.org/p.pdf", "## Sources\n1. Reward Modeling as Next-Token Prediction — https://arxiv.org/abs/2408.15240")) as unknown as { droppedButReal: unknown[] };
+	assert.deepEqual(otherCopy.droppedButReal, []);
 });

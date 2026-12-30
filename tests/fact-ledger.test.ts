@@ -565,6 +565,27 @@ test("a judgment in the summary must be in the review before the report is writt
 	assert.doesNotMatch(readFileSync(at("deal.md"), "utf8"), /words of my own|Review incomplete/);
 });
 
+test("the report is not written while a source of the draft that exists is missing", async () => {
+	const tools = new Map<string, { execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> }>(), originalFetch = globalThis.fetch;
+	registerFactLedgerTools({ on() {}, registerTool(tool: { name: string }) { tools.set(tool.name, tool as never); } } as never);
+	const cwd = mkdtempSync(join(tmpdir(), "lost-")), at = (path: string) => join(cwd, "outputs", path);
+	mkdirSync(at(".drafts"), { recursive: true });
+	const saved = fact(save(opened(page(PAPER, oracle)), "Oracle@N reaches 96.4%", oracle, PAPER)), text = `# T\n\nOracle@N reaches 96.4% [${saved.id}].\n`;
+	writeFileSync(at(".drafts/t-facts.jsonl"), `${JSON.stringify(saved)}\n`);
+	writeFileSync(at(".drafts/t-draft.md"), `${text}\n## Sources\n\n1. SpecCoT speculation — https://papers.example.org/speccot\n`);
+	writeFileSync(at(".drafts/t-cited.md"), text);
+	const build = async () => (await tools.get("feynman_fact_check")!.execute("1", { path: "outputs/.drafts/t-cited.md", ledger: "outputs/.drafts/t-facts.jsonl", output: "outputs/t.md" }, undefined, undefined, { cwd })).details;
+	globalThis.fetch = async (input) => String(input).includes("speccot") ? new Response("<title>SpecCoT: Speculation for Reasoning</title>", { headers: { "content-type": "text/html" } }) : new Response("{}", { status: 404 });
+	try {
+		const held = await build();
+		assert.match(JSON.stringify(held), /droppedButReal.*SpecCoT: Speculation for Reasoning/);
+		assert.equal(existsSync(at("t.md")), false);
+		writeFileSync(at(".drafts/t-cited.md"), `${text}\n## Also mentioned\n\n- SpecCoT: Speculation for Reasoning — https://papers.example.org/speccot\n`);
+		assert.equal((await build()).droppedButReal, undefined);
+		assert.match(readFileSync(at("t.md"), "utf8"), /SpecCoT/);
+	} finally { globalThis.fetch = originalFetch; }
+});
+
 test("a source that is said not to publish something needs searches, also next to a calculation", () => {
 	const saved = fact(save(opened(page(PAPER, "Fees were 6,750 and revenue 713,163 million.")), "Fees were 6,750 and revenue 713,163 million", "Fees were 6,750 and revenue 713,163 million", PAPER)), facts = new Map([[saved.id, saved]]);
 	const absent = (text: string) => checkDraft(text, facts, new Set()).problems.claimsOfAbsence.length;
