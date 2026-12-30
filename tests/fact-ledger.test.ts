@@ -269,6 +269,10 @@ test("a refusal shows where the source has the missing figures", () => {
 });
 
 test("bold type does not hide a claim of absence", () => {
+	const flagged = (text: string) => checkDraft(text, new Map(), new Set()).problems.claimsOfAbsence.length;
+	assert.equal(flagged("Walmart reports no standalone membership-fee line."), 1);
+	assert.equal(flagged("The study reports no difference between the groups."), 0);
+	assert.equal(flagged("Operating margins are computed, not reported lines."), 0);
 	assert.equal(checkDraft("Walmart does **not** report a standalone membership-fee line.", new Map(), new Set()).problems.claimsOfAbsence.length, 1);
 });
 
