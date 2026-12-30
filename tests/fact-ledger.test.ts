@@ -731,3 +731,22 @@ test("a note to the editor may not stand in the report", () => {
 	assert.equal(editingNotes("Agents that search, add citations, and change the source code help.").length, 0);
 	assert.equal(editingNotes("Verifiers add latency; the date of release is unverified.").length, 0);
 });
+
+test("a figure after \"vs\" may belong to the year before the one that the fact names", () => {
+	const claims = ["Bolt FY2026 net sales $706.413B vs $674.538B (+4.7%)."];
+	assert.deepEqual(wrongYears("Net sales were $706.413B in FY2026 vs $674.538B in FY2025.", claims), []);
+	assert.equal(wrongYears("Net sales were $706.413B in FY2025.", claims).length, 1);
+	assert.equal(wrongYears("Net sales were $674.538B in FY2024.", claims).length, 1);
+});
+
+test("no 'membership fee income' line is disclosed: the topic is membership fee", () => {
+	assert.deepEqual(topicsOf('- Walmart: no single "membership fee income" line is disclosed; it discloses "membership and other income" [F1].').includes("membership fee"), true);
+	assert.deepEqual(topicsOf("There is no doubt. The figure is not reported."), []);
+});
+
+test("a formula may use the result of an earlier one", () => {
+	const inputs = ["99.6", "79.3", "35.8", "29.5"].map((value) => ({ value, unit: "b", currency: "$", text: `$${value} billion`, minor: false }));
+	const [, , last] = formulas("99.6 + 35.8 = 135.4; 79.3 + 29.5 = 108.8; 135.4 ÷ 108.8 − 1", inputs);
+	assert.equal(last?.result?.toFixed(4), "0.2445");
+	assert.equal(formulas("99.6 + 35.8 = 139.4; 139.4 ÷ 79.3", inputs)[1]?.result, undefined);
+});

@@ -68,7 +68,7 @@ function evaluate(tokens: Token[]): number | undefined {
 
 /** The formulas written out in a sentence, worked out from the figures of the cited facts. */
 export function formulas(sentence: string, inputs: Quantity[]): Formula[] {
-	const text = sentence.replace(/\[F[0-9a-f]{6}[^\]]*\]/g, " ").replace(/\*\*/g, ""), found: Formula[] = [];
+	const text = sentence.replace(/\[F[0-9a-f]{6}[^\]]*\]/g, " ").replace(/\*\*/g, ""), found: Formula[] = [], steps: { stated: number; result: number }[] = [];
 	let tokens: { token: Token; start: number; end: number; unknown?: string }[] = [];
 	const close = (end: number) => {
 		while (tokens.length && typeof tokens.at(-1)!.token === "string" && tokens.at(-1)!.token !== ")") tokens.pop();
@@ -81,7 +81,13 @@ export function formulas(sentence: string, inputs: Quantity[]): Formula[] {
 			const start = tokens[0]!.start, last = tokens.at(-1)!.end;
 			const unknown = tokens.flatMap((item) => (item.unknown ? [item.unknown] : []));
 			const result = evaluate(tokens.map(({ token }) => token));
-			if (result !== undefined) found.push({ text: text.slice(start, last).replace(/\s+/g, " "), ...(unknown.length ? {} : { result }), unknown, states: /^\s*(?:=|≈)\s*[~≈$€£¥+−-]*\s?(\d+(?:,\d{3})*(?:\.\d+)?)/.exec(text.slice(last, end + 40))?.[1]?.replace(/,/g, "") });
+			const states = /^\s*(?:=|≈)\s*[~≈$€£¥+−-]*\s?(\d+(?:,\d{3})*(?:\.\d+)?)/.exec(text.slice(last, end + 40))?.[1]?.replace(/,/g, "");
+			if (result !== undefined && !unknown.length && states && !/^\s*%/.test(text.slice(last).replace(/^\s*(?:=|≈)\s*[~≈$€£¥+−-]*\s?[\d,.]+/, ""))) {
+				// "99.6 + 35.8 = 135.4; 135.4 ÷ 108.8": a later formula may use what an earlier one gives, when that is right.
+				const step = 10 ** -(states.split(".")[1]?.length ?? 0);
+				if (Object.values(SCALES).some((scale) => Math.abs(result / scale - Number(states)) <= 0.6 * step)) steps.push({ stated: Number(states), result });
+			}
+			if (result !== undefined) found.push({ text: text.slice(start, last).replace(/\s+/g, " "), ...(unknown.length ? {} : { result }), unknown, states });
 		}
 		tokens = [];
 	};
@@ -93,7 +99,7 @@ export function formulas(sentence: string, inputs: Quantity[]): Formula[] {
 		const afterNumber = typeof tokens.at(-1)?.token === "number" || tokens.at(-1)?.token === ")";
 		if (number && !afterNumber) {
 			const unit = /^%$/.test(number[3] ?? "") ? "%" : (number[3]?.[0]?.toLowerCase() ?? "");
-			const value = number[2]!.replace(/,/g, ""), known = operand(value, unit, inputs);
+			const value = number[2]!.replace(/,/g, ""), known = operand(value, unit, inputs) ?? (unit ? undefined : steps.find(({ stated }) => stated === Number(value))?.result);
 			tokens.push({ token: known ?? Number(value) * (unit === "%" ? 0.01 : SCALES[unit] ?? 1), start: at, end: at + number[0].length, ...(known === undefined ? { unknown: number[0].trim() } : {}) });
 			at += number[0].length;
 		} else if (sign && (sign === "(" ? !afterNumber : sign === ")" ? tokens.length > 0 : afterNumber)) {
@@ -122,7 +128,7 @@ export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "",
 	const decimals = Math.max(0, Math.round(-Math.log10(step / scale)));
 	const written = formulas(sentence, inputs).flatMap(({ text, result, states, unknown }) => {
 		if (result === undefined) return states === stated.value ? [{ text, unknown, off: Infinity, value: NaN, states: true }] : [];
-		const readings = stated.unit === "%" ? [result * 100, (result - 1) * 100, result] : stated.unit === "bp" ? [result * 1e4] : stated.unit || stated.currency ? [result] : [result, result * 100];
+		const readings = stated.unit === "%" ? [result * 100, (result - 1) * 100, result] : stated.unit === "bp" ? [result * 1e4] : stated.unit || stated.currency ? [result] : [result, result * 100, ...(Number(states) === Number(stated.value) ? [result / 1e3, result / 1e6, result / 1e9] : [])];
 		return readings.map((value) => ({ text, unknown, off: Math.abs(Math.abs(value) - target) / step, value: Math.abs(value), states: Number(states) === Number(stated.value) }));
 	}).sort((a, b) => a.off - b.off);
 	const exact = written[0];

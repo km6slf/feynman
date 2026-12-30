@@ -84,7 +84,9 @@ export function wrongYears(sentence: string, claims: string[], header?: string):
 		const years = [...claim.matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!);
 		for (const match of claim.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
 			const key = figureKey(match[0], claim.slice(match.index + match[0].length));
-			known.set(key, new Set([...(known.get(key) ?? []), ...(years.length ? years : ["any"])]));
+			// "FY2026 sales $706B vs $674B" leaves the year of the second figure open: it is usually the year before.
+			const compared = new Set(years).size === 1 && /\b(?:vs\.?|versus|compared (?:with|to)|(?:up|down) from)\s*[$€£]?$/i.test(claim.slice(0, match.index));
+			known.set(key, new Set([...(known.get(key) ?? []), ...(years.length ? years : ["any"]), ...(compared ? [String(Number(years[0]) - 1)] : [])]));
 		}
 	}
 	return [...new Set(passages.flatMap((passage) => [...yearsOfFigures(passage)].flatMap(([key, years]) => {
