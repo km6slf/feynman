@@ -125,3 +125,17 @@ const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|
  * "Walmart additionally discloses labor risk" also says that the other company does not, which its report may contradict.
  */
 export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));
+
+const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\bhard(?:er)? to diversify\b/gi;
+const OWN_VIEW = /\b(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|interpretation|assessment|inference)\b/i;
+
+/**
+ * "Bolt faces more tariff risk": filings list risks, they do not rank them against another company. Such a ranking
+ * is the writer's opinion unless a cited fact says it in these words, and the reader must see that.
+ */
+export function rankedRisks(sentence: string, facts: Map<string, Cited>): string[] {
+	if (OWN_VIEW.test(sentence)) return [];
+	const cited = plain((sentence.match(/\bF[0-9a-f]{6}\b/g) ?? []).map((id) => `${facts.get(id)?.claim ?? ""} ${facts.get(id)?.quote ?? ""}`).join(" "));
+	return [...new Set(sentence.replace(TAGS, "").replace(/\*+/g, "").match(RISK_RANK) ?? [])].filter((phrase) => !cited.includes(plain(phrase)))
+		.map((phrase) => `"${phrase}" ranks a risk, and no cited fact does. Remove the ranking, or label it in the sentence with the reason: (our judgment: ...)`);
+}

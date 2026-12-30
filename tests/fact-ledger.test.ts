@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -712,4 +712,14 @@ test("a calculation may write a cited amount in another form", () => {
 	assert.deepEqual(problems("4,400 ÷ 706,413 = 0.9%"), [0, 1]);
 	assert.deepEqual(problems("4,500 ÷ 706,413 = 0.64%"), [1, 0]);
 	assert.deepEqual(problems("4.4 ÷ 706.4 = 0.62%", "Fees are part of $709.4B in net sales"), [1, 0]);
+});
+
+test("a ranking of risks needs a fact that says it, or a label as the writer's judgment", () => {
+	const facts = new Map([["F111111", { claim: "Smaller models carry a higher risk of failure", quote: "a higher risk of failure", source: PAPER }]]);
+	const count = (text: string) => rankedRisks(text, facts).length;
+	assert.equal(count("Bolt is larger and faces more execution/tariff risk [F111111]."), 1);
+	assert.equal(count("Its risks are more execution-sensitive."), 1);
+	assert.equal(count("Bolt faces more tariff risk (our judgment: it imports more)."), 0);
+	assert.equal(count("Smaller models carry a higher risk [F111111]."), 0);
+	assert.equal(count("Both disclose tariff risk; more details follow."), 0);
 });
