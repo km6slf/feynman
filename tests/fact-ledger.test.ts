@@ -307,6 +307,15 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
 });
 
+test("a claim that only one side has something needs a search in the other side's source", () => {
+	const flagged = (text: string, searched: string[] = []) => checkDraft(text, new Map(), new Set(searched)).problems.exclusiveClaims.length;
+	for (const text of ["Both disclose tariff risk; Acme additionally discloses labor risk.", "Only Acme reports labor risk.", "Unlike Bolt, Acme faces labor risk."]) assert.equal(flagged(text), 1, text);
+	for (const text of ["Additionally, Acme discloses labor risk.", "Both disclose labor risk.", "Acme only recently reported labor risk."]) assert.equal(flagged(text), 0, text);
+	const named = 'Acme additionally discloses labor risk (searched for "employees" in the report of Bolt).';
+	assert.equal(flagged(named), 1);
+	assert.equal(flagged(named, ["employees"]), 0);
+});
+
 test("a publication date counts only when the document states it", () => {
 	const text = "ISSAQUAH, Wash., September 24, 2026 - Costco today announced its results.";
 	assert.deepEqual(["2026-09-24", "2026-09", "2026", "2026-10-07", "2025", "2999", "soon"].map((date) => statesDate(text, date)), [true, true, true, false, false, false, false]);

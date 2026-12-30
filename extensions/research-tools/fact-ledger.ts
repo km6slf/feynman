@@ -10,7 +10,7 @@ import { amount, type Calculation, confirmLabels, recalculate } from "./calculat
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { foreignSubjects, measuresOf, mixedBases, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
+import { foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
@@ -199,10 +199,15 @@ const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["�
 
 type Problem = { names?: string[]; conflicts?: string[]; columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
 const STATED_NOTE = "Your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action.";
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; /** Every claim that something is missing, also those whose searches were run. */ absences: string[]; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; exclusiveClaims: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; /** Every claim that something is missing, also those whose searches were run. */ absences: string[]; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
-	const absences: string[] = [], claimsOfAbsence: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
+	/** The terms after "searched for", and those that no search was run for. A search for "eCommerce" also covers "eCommerce sales". */
+	const searchesNamed = (sentence: string) => {
+		const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
+		return { terms, notSearched: terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done))) };
+	};
+	const absences: string[] = [], claimsOfAbsence: Problem[] = [], exclusiveClaims: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -220,10 +225,12 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			const spoken = sentence.replace(/\*+/g, "");
 			if (ABSENCE.test(spoken) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(spoken)) && !/\bderived\b/i.test(sentence)) {
 				absences.push(sentence.trim());
-				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
-				// A search for "eCommerce" also covers "eCommerce sales".
-				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));
+				const { terms, notSearched } = searchesNamed(sentence);
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
+			}
+			else if (isExclusive(sentence)) {
+				const { terms, notSearched } = searchesNamed(sentence);
+				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of foreignSubjects(sentence, facts, ledgerText)) wrongSubjects.push({ ...row, ids, names });
 			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
@@ -264,7 +271,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
-	return { absences, problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length + wrongSubjects.length + wrongMeanings.length };
+	return { absences, problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, exclusiveClaims, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + exclusiveClaims.length + swapped.length + wrongSubjects.length + wrongMeanings.length };
 }
 
 function link(source: string): string {
@@ -499,6 +506,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"swappedLabels: the sentence calls a figure adjusted that stands in a reported column, or the reverse. `columns` gives the heading of each figure in the source table. Correct the label here and wherever the figure is repeated.",
 					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is.",
 					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, two measures under one name, or a fiscal year other than the one that the cited fact gives. Companies name their own fiscal years: use the name from the filing everywhere, also in the text around the figure. If the source does give the figure for the year you wrote, save a fact that says so and cite it. Correct the words, or describe each pair on its own.",
+					"exclusiveClaims: \"additionally discloses\", \"unlike\" or \"only X has\" also says that the other side does not have it. Search the other side's main source for each thing named. If it is there, say that both have it. Otherwise add (searched for \"term\") with the terms you searched for in that source.",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),

@@ -96,3 +96,9 @@ export function mixedBases(sentence: string, facts: Map<string, Cited & { claim:
 		return [];
 	});
 }
+
+const TELLS = "(?:discloses?|reports?|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|has|have)";
+const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,`, "u");
+
+/** "Walmart additionally discloses labor risk" also says that the other company does not, which its report may contradict. */
+export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));
