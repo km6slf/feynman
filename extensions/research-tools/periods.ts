@@ -4,6 +4,17 @@ const QUARTER = /\b(?:(?:first|second|third|fourth)[- ]quarter|Q[1-4](?:\s?FY\s?
 const MARK = new RegExp(`${QUARTER.source}|\\b(?:(?:full|fiscal)[- ]year(?:\\s?\\d{4})?|5[23][- ]weeks?|(?:twelve|12) months|FY\\s?\\d\\d(?:\\d\\d)?)\\b`, "gi");
 const ANNUAL = /\b(?:years?|annual\w*|yearly|fiscal|FY\s?\d*|5[23][- ]weeks?|(?:twelve|12) months|(?:19|20)\d\d)\b/i;
 const SAYS_FULL_YEAR = /\bfull[- ]year\b|\b5[23][- ]weeks?\b/i;
+const NAMES_YEAR = /\bFY\s?\d{2}(?:\d\d)?\b|\b(?:fiscal(?: year)?|in|for|during) (?:19|20)\d\d\b/i;
+const PERIOD_OPEN = /\bperiod (?:is )?not (?:stated|given|named)\b/i;
+const CHANGE = /\b(?:grew|grow(?:n|th)|rose|fell|up|down|in(?:creas|clin)\w*|de(?:creas|clin)\w*|gain\w*)\b/i;
+// Amounts on a date, such as inventory, belong to no quarter or year.
+const ON_A_DATE = /\b(?:inventor(?:y|ies)|debt|cash|assets|liabilities|equity|year[- ]to[- ]date|YTD)\b/i;
+
+/** Whether a quote is a sentence about growth, and not a table row that shows several periods side by side. */
+function tellsGrowth(quote: string): boolean {
+	const words = quote.match(/[A-Za-z]{3,}/g)?.length ?? 0, figures = quote.match(/\d+(?:[.,]\d+)*/g)?.length ?? 0;
+	return CHANGE.test(quote) && !ON_A_DATE.test(quote) && words >= 4 && words > figures * 2;
+}
 
 /** The periods that the page names last before a place, such as "Q4 FY25, FY25" over a list of results. */
 function periodsBefore(page: string, start: number): string[] {
@@ -19,7 +30,8 @@ function periodsBefore(page: string, start: number): string[] {
 
 /**
  * A list of results often names its period only in a heading. Returns a problem when a claim says
- * "full year" but the quote does not and the heading names a quarter, or a note when the claim leaves it open.
+ * "full year" but the quote does not and the heading names a quarter, or when it gives growth for a year
+ * such as FY2026 without saying that the source leaves the period open. Otherwise a note.
  */
 export function checkPeriod(claim: string, quote: string, page: string, start: number): { problem?: string; note?: string } {
 	if (ANNUAL.test(quote) || QUARTER.test(quote) && !SAYS_FULL_YEAR.test(claim) || !/\d/.test(claim)) return {};
@@ -27,7 +39,11 @@ export function checkPeriod(claim: string, quote: string, page: string, start: n
 	if (!periods.some((period) => QUARTER.test(period))) return {};
 	const named = `The quote states no year or full-year period, and the page last names this before it: ${periods.join(", ")}.`;
 	if (SAYS_FULL_YEAR.test(claim)) return { problem: `${named} The claim says "${SAYS_FULL_YEAR.exec(claim)![0]}". Correct the period, or quote the words that state the full year too, joined with "…".` };
-	return QUARTER.test(claim) ? {} : { note: `${named} Check whether the figure is for a quarter, and say so in the claim.` };
+	if (QUARTER.test(claim)) return {};
+	if (NAMES_YEAR.test(claim) && !PERIOD_OPEN.test(claim) && tellsGrowth(quote)) {
+		return { problem: `${named} The claim gives the figure to "${NAMES_YEAR.exec(claim)![0]}" as if it covered the year. If it is for the quarter, write that, such as "Q4 FY2026", and look for the full-year figure in the annual report. If the page does not settle it, write "period not stated".` };
+	}
+	return PERIOD_OPEN.test(claim) ? {} : { note: `${named} Check whether the figure is for a quarter, and say so in the claim.` };
 }
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];

@@ -10,7 +10,7 @@ import { logSearch, missingPassages, passages, searchedTerms } from "../extensio
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
-import { statesDate } from "../extensions/research-tools/periods.js";
+import { checkPeriod, statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -198,6 +198,20 @@ test("a full-year claim needs a full-year period in the source", () => {
 	const open = save(opened(page(PAPER, list(""))), "eCommerce sales grew 20%", quote, PAPER);
 	assert.match("fact" in open ? open.note ?? "" : "", /Check whether the figure is for a quarter/);
 	assert.ok("fact" in save(opened(page(PAPER, "Accuracy rose by 20% on the full test set of problems.")), "Accuracy rose by 20%", "Accuracy rose by 20% on the full test set", PAPER));
+});
+
+test("growth under a quarter's heading is not saved as growth for the year", () => {
+	const check = (claim: string, quote: string, heading: string) => { const page = `${"Text. ".repeat(20)}${heading}\n\n${quote}`; return checkPeriod(claim, quote, page, page.indexOf(quote)); };
+	const quote = "eCommerce sales up 27%, with strength in store-fulfilled pickup & delivery", mixed = "Q4 FY26 Q4 FY25 FY26 FY25";
+	assert.match(check("FY2026 eCommerce sales grew 27%", quote, "Fourth Quarter Highlights").problem ?? "", /"FY2026" as if it covered the year.*annual report/);
+	assert.ok(check("eCommerce sales grew 27% in fiscal 2026", quote, mixed).problem);
+	assert.deepEqual(check("Q4 FY2026 eCommerce sales grew 27%", quote, mixed), {});
+	assert.deepEqual(check("FY2026 eCommerce sales grew 27% (period not stated)", quote, mixed), {});
+	assert.deepEqual(check("FY2026 eCommerce sales grew 27%", quote, "Fourth Quarter Highlights. More text about the quarter and what it brought to the stores. Full Year Highlights"), {});
+	assert.match(check("eCommerce sales grew 27%", quote, mixed).note ?? "", /for a quarter/);
+	// Table rows show both periods, and amounts on a date belong to neither.
+	assert.equal(check("FY2026 net sales: $706,413 million, up 4.7%", "Net sales $189,263 $178,830 5.8% $706,413 $674,538 4.7%", mixed).problem, undefined);
+	assert.equal(check("FY2026 inventory: $58.9 billion, up 4.3%", "Inventory of $58.9 billion, an increase of $2.4 billion, or 4.3%", mixed).problem, undefined);
 });
 
 test("a publication date counts only when the document states it", () => {
