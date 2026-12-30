@@ -188,3 +188,16 @@ export function confirmLabels(markdown: string, inputs: Quantity[], read: (text:
 	});
 	return { text, worked };
 }
+
+const DIVISION = /(?<![\d.,])[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*[\/÷]\s*[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*(?:=|≈)\s*[~≈]?(\d+(?:\.\d+)?)\s?%/gi;
+
+/** "11,685 / 303,154 = 38.5%" in notes or a draft: divisions whose stated percentage is wrong. No facts are needed for this. */
+export function wrongDivisions(markdown: string): string[] {
+	const number = (text: string) => Number(text.replace(/,/g, "")), unit = (text = "") => text.slice(0, 1).toUpperCase();
+	return [...new Set([...markdown.replace(/\*\*|\[F[0-9a-f]{6}[^\]]*\]/g, "").matchAll(DIVISION)].flatMap((match) => {
+		const [whole, above, first, below, second, stated] = match, step = 10 ** -(stated!.split(".")[1]?.length ?? 0);
+		if (unit(first) !== unit(second) || !number(below!)) return [];
+		const percent = (number(above!) / number(below!)) * 100;
+		return Math.abs(percent - number(stated!)) <= 1.01 * step ? [] : [`${whole.replace(/\s+/g, " ")} is wrong: the result is ${percent.toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
+	}))];
+}

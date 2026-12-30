@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
-import { amount, type Calculation, confirmLabels, recalculate, restates } from "./calculations.js";
+import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDivisions } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
@@ -435,6 +435,13 @@ export async function restoreFactIds(cwd: string, known: Map<string, string>): P
 	return restored;
 }
 
+/** Wrong divisions in the notes and drafts that a command has just written or named. */
+export async function wrongResults(cwd: string, command: string): Promise<{ name: string; wrong: string[] }[]> {
+	const drafts = resolve(cwd, "outputs", ".drafts"), names = await readdir(drafts).catch(() => [] as string[]);
+	const texts = await Promise.all(names.filter((name) => /(?:-research-[\w-]+|-draft|-cited)\.md$/.test(name) && command.includes(name)).map(async (name) => ({ name, wrong: wrongDivisions(await readFile(resolve(drafts, name), "utf8").catch(() => "")) })));
+	return texts.filter(({ wrong }) => wrong.length);
+}
+
 const REMOVED_ADDRESS = "(address removed: not opened or found in this run)";
 
 /** Addresses in a provenance file that occur in no source, note, plan or fetch of the run are inventions; they are taken out. */
@@ -470,6 +477,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const restored = await restoreBuiltFiles(ctx.cwd, built).catch(() => []);
 		const invented = await removeInventedAddresses(ctx.cwd, texts.sources()).catch(() => []);
 		const notes = invented.map(({ path, removed }) => `[Feynman] These addresses in ${path} were not opened or found in this run, so they were removed: ${removed.join(", ")}. Copy the addresses from the report's Sources list instead of writing them from memory.`);
+		// Told at once: the drafts of later steps copy the results from the notes.
+		for (const { name, wrong } of await wrongResults(ctx.cwd, JSON.stringify(event.input ?? ""))) notes.push(`[Feynman] ${name} has results that do not follow from their own numbers. Correct them now, also in tables and conclusions that repeat them:\n- ${wrong.join("\n- ")}`);
 		for (const { path, other } of await restoreFactIds(ctx.cwd, withIds).catch(() => [])) notes.push(`[Feynman] ${path} no longer had any fact ID such as [F1a2b3c], which every later check and correction needs, so its last version with IDs was put back. What you wrote is in ${other}. Make changes in ${path} and keep the IDs. The numbered version stays in the -rendered.md file.`);
 		if (restored.length) notes.push(`[Feynman] ${restored.join(" and ")} changed after the check, so the checked version was put back. Your version is in outputs/.drafts with a name that ends in -edited.md. Make the change in the cited draft and run feynman_fact_check with output again.`);
 		if (!moved.length && !notes.length) return undefined;

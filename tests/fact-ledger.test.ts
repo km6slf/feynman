@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
-import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
+import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
@@ -139,6 +139,15 @@ test("table figures keep their scale, and a chance near miss does not make a rig
 	assert.equal(checkDraft(`Income was $11.685B on sales of $297.2B, a margin of 3.93% ${from}.`, facts).blocking, 0);
 	const wrong = checkDraft(`The margin was 3.99% ${from}.`, facts).problems;
 	assert.deepEqual([wrong.wrongCalculations.length, wrong.calculationsNotReproduced.length], [0, 1]);
+});
+
+test("a division with a wrong result is reported when the notes are written", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "division-")), drafts = join(cwd, "outputs", ".drafts");
+	mkdirSync(drafts, { recursive: true });
+	writeFileSync(join(drafts, "deal-research-bolt.md"), "- Margin: 11,685 / 303,154 = **38.6%**; $10.383B / $269.912B = 3.85%; 5,907 ÷ 5,323 − 1 = 11.0%; $4.4B / $680,985M = 0.6%.");
+	assert.deepEqual(await wrongResults(cwd, "cat > outputs/.drafts/deal-research-bolt.md"), [{ name: "deal-research-bolt.md", wrong: ["11,685 / 303,154 = 38.6% is wrong: the result is 3.85%"] }]);
+	assert.deepEqual(await wrongResults(cwd, "ls"), []);
+	assert.deepEqual(await wrongResults(join(cwd, "missing"), "deal-research-bolt.md"), []);
 });
 
 test("a working text that lost all its fact IDs is put back", async () => {
