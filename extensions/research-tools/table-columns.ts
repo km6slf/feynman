@@ -106,6 +106,31 @@ function lostItsColumns(text: string): boolean {
 	return first >= 0 && /\badjusted\b\W+(?:\w+\W+){0,2}adjusted\b/i.test(text.slice(0, first)) && /(?:[-(]?\d[\d.,]*\s?%\)?\s+){3}[-(]?\d[\d.,]*\s?%/.test(text);
 }
 
+const PERIOD = "(?:\\d+[- ](?:Weeks?|Months?)|(?:First|Second|Third|Fourth) Quarter|Fiscal Year|Quarter|Year)(?: Ended)?";
+const PAIRED_HEADINGS = new RegExp(`((?:${PERIOD}\\s+){2,})((?:Adjusted\\*{0,2}\\s+)+)`, "gi");
+const PERCENT = "[(+−–-]?\\d[\\d.,]*\\s?%\\)?";
+
+/**
+ * Columns of a table whose copy kept only the words: "16 Weeks 16 Weeks 52 Weeks 52 Weeks Adjusted* Adjusted* U.S.
+ * 10.7% 7.2% 8.2% 6.6%". When every period stands there twice and "Adjusted" once for each period, each pair is the
+ * reported figure and then the adjusted one. Anything that does not fit this exactly gives no columns.
+ */
+export function pairedColumns(page: string, start: number, end: number): Column[] {
+	const from = Math.max(0, start - 1500), text = page.slice(from, end + 300);
+	return [...text.matchAll(PAIRED_HEADINGS)].flatMap((match) => {
+		const periods = [...match[1]!.matchAll(new RegExp(PERIOD, "gi"))].map(([period]) => period), adjusted = match[2]!.match(/adjusted/gi)!.length;
+		const fits = periods.length === 2 * adjusted && periods.every((period, index) => index % 2 === 0 ? periods[index + 1]?.toLowerCase() === period.toLowerCase() : periods[index + 1]?.toLowerCase() !== period.toLowerCase());
+		if (!fits) return [];
+		const found: Column[] = [], row = new RegExp(`\\s*[A-Z][\\p{L}.&'’/ -]*?\\s+((?:${PERCENT}\\s*){${periods.length}})(?!\\s*${PERCENT})`, "uy");
+		row.lastIndex = match.index + match[0].length;
+		for (let line = row.exec(text); line; line = row.exec(text)) {
+			// Only rows that the quote covers.
+			if (from + line.index < end && from + row.lastIndex > start) for (const [index, [figure]] of [...line[1]!.matchAll(new RegExp(PERCENT, "g"))].entries()) found.push({ figure, heading: `${periods[index]}${index % 2 ? " Adjusted" : ""}` });
+		}
+		return found;
+	}).slice(0, 40);
+}
+
 /** Copies are easy to find and the original is not, unless the search names the kind of document. */
 const FIND_ORIGINAL = 'Open the original, where the columns are kept, save the fact from there and cite it. Search the web for "<company> <date of the release> press release Exhibit 99.1 sec.gov": listed companies in the United States file each earnings release there.';
 
@@ -118,7 +143,7 @@ const YEAR_BEFORE = /\b(?:(?:prior|previous|preceding|last)[- ](?:fiscal[- ])?ye
 /** "Prior-year 52-week: U.S. 7.2%" from a table whose columns were a quarter and its adjusted figures: the writer guessed what a column means. */
 export const guessedYear = (claim: string, quote: string, columns: Column[]): string | undefined => {
 	const text = withoutTags(quote).replace(/\\/g, "");
-	return !columns.some(({ heading }) => heading) && lostItsColumns(text) && !YEAR_BEFORE.test(text) ? YEAR_BEFORE.exec(claim)?.[0] : undefined;
+	return !columns.some(({ heading }) => /\b(?:19|20)\d\d\b/.test(heading)) && lostItsColumns(text) && !YEAR_BEFORE.test(text) ? YEAR_BEFORE.exec(claim)?.[0] : undefined;
 };
 
 /**
@@ -132,6 +157,11 @@ export function unconfirmedColumns(sentence: string, cited: { id: string; quote:
 	return cited.flatMap(({ id, quote, columns }) => {
 		const text = withoutTags(quote).replace(/\\/g, "");
 		if (columns?.some(({ heading }) => heading) || !lostItsColumns(text)) return [];
+		const paired = pairedColumns(text, 0, text.length);
+		if (paired.length) {
+			const swapped = swappedLabels(sentence.replace(/\[[^\]]*\]/g, " "), [...paired, ...cited.flatMap((other) => other.columns ?? [])]);
+			return swapped.length ? [`the columns of ${id} contradict "${swapped.join('", "')}": ${showColumns(paired).slice(0, 600)}`] : [];
+		}
 		const stated = [...text.matchAll(/\d[\d,]*(?:\.\d+)?(?=\s?%)/g)].map((match) => digits(match[0]));
 		const own = [...new Set(figures.filter((figure) => stated.includes(figure)))];
 		return own.length ? [`the quote of ${id} comes from a copy of a table that lost its columns, so it does not show whether ${own.join(", ")} is the adjusted or the reported figure. ${FIND_ORIGINAL} If you do not find it, keep every figure as it is and add (column not confirmed) after it. Do not replace exact figures with rounded ones from another document, and do not drop a year or a measure`] : [];

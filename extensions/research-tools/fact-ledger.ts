@@ -10,11 +10,11 @@ import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDi
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
-import { type Column, columnsOf, guessedYear, lostColumnsNote, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
+import { type Column, columnsOf, guessedYear, lostColumnsNote, pairedColumns, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
@@ -134,7 +134,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 		return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.${passage ? ` This source has them here: "${passage}". Quote that, or join both quotes with "…" in the order of the page.` : " Save each quote as its own fact, with only the figures it states."}` };
 	}
 	const { entry, at } = hit;
-	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
+	const table = columnsOf(entry.text, at.start, at.end), columns = table.length ? table : pairedColumns(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
 	const guessed = guessedYear(claim, quote, columns);
 	if (guessed) return { problem: `The claim gives figures to the "${guessed}", but the quote does not mention it. This copy of the table lost its columns: the headings in the quote, in their order, say what the figures of each row are. Correct the claim, or open the company's own filing or release, where the columns are kept.` };
@@ -269,7 +269,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of [...foreignSubjects(sentence, facts, ledgerText), ...foreignSources(sentence, facts, listed)]) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...marginWithoutFigures(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
+			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...marginWithoutFigures(sentence), ...omittedFigures(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);

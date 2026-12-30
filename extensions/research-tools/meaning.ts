@@ -137,6 +137,12 @@ export function leadWithoutRates(sentence: string): string[] {
 	});
 }
 
+/** "8.4% could not be verified and is omitted": the reader loses a finding, and learns only that something is missing. */
+export function omittedFigures(sentence: string): string[] {
+	return /\b(?:is|are|was|were)\s+(?:therefore\s+)?(?:omitted|left out|dropped)\b|\bomitted (?:as|because|since|here)\b/i.test(sentence) && /\d\s?%|[$€£]\s?\d|\bfigures?\b/i.test(sentence) && !/\b(?:compan(?:y|ies)|filings?|releases?|authors?|paper|study)\s+(?:\w+\s+)?omit/i.test(sentence)
+		? ["figures are left out because they were not checked. Put them back: open a source that states them and save the fact, or keep them with (not checked against the full text)"] : [];
+}
+
 const MARGIN_RANK = /(?<!\b(?:may|can|could|will|would|might|to|and|or|that|which) )\b(?:(?:much |far |significantly |clearly |structurally )?(?:higher|lower|better|superior|thin(?:ner)?|fatter|wider|richer|stronger|weaker)[- ](?:absolute |operating |profit |net )*margins?|margins? (?:is|are|was|were) (?:much |far |well )?(?:higher|lower|above|below|thinner|better)|(?:far |well )?(?:above|below) \p{Lu}[\p{L}'’]+ (?:much )?(?:higher |lower )?(?:operating )?margins?)\b/iu;
 
 /** "Bolt is the higher-margin business", in a report whose own table says 3.9% against 4.2%. The two figures have to stand beside the claim. */
