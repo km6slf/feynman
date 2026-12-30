@@ -195,15 +195,36 @@ export function confirmLabels(markdown: string, inputs: Quantity[], read: (text:
 
 const DIVISION = /(?<![\d.,])[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*[\/÷]\s*[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*(?:=|≈)\s*[~≈]?(\d+(?:\.\d+)?)\s?%/gi;
 
+const AMOUNT = "[$€£]?(\\d[\\d,]*(?:\\.\\d+)?)\\s?([BMK]|bn|billion|million)?(?![\\w%])", SHARE = "([+−–-])?\\s?[~≈]?(\\d+(?:\\.\\d+)?)\\s?%";
+/** Now, before, stated growth, in the three ways that notes write it. */
+const GROWTH: { form: RegExp; pick: (match: RegExpMatchArray) => (string | undefined)[] }[] = [
+	{ form: new RegExp(`(?<![\\d.,])${AMOUNT},? \\(?(up|down)\\s?${SHARE},? from ${AMOUNT}`, "gi"), pick: (m) => [m[1], m[2], m[6], m[7], m[3] === "down" ? "-" : m[4], m[5]] },
+	{ form: new RegExp(`(?<![\\d.,])${AMOUNT}\\s*[/÷]\\s*${AMOUNT}\\s*[−–-]\\s*1\\s*[=≈]+\\s*${SHARE}`, "gi"), pick: (m) => [m[1], m[2], m[3], m[4], m[5], m[6]] },
+	{ form: new RegExp(`${SHARE}:? \\(${AMOUNT}\\s*[/÷]\\s*${AMOUNT}\\s*[−–-]\\s*1\\)`, "gi"), pick: (m) => [m[3], m[4], m[5], m[6], m[1], m[2]] },
+];
+
+/** "$5.907B, up 11.1% from $5.323B" (11.0%). Every value that the rounded amounts allow counts as right. */
+function wrongGrowth(text: string): string[] {
+	const digits = (value: string) => value.replace(/,/g, ""), half = (value: string) => 0.5 * 10 ** -(digits(value).split(".")[1]?.length ?? 0);
+	return GROWTH.flatMap(({ form, pick }) => [...text.matchAll(form)].flatMap((match) => {
+		const [now, nowUnit = "", before, beforeUnit = "", sign, stated] = pick(match);
+		const a = Number(digits(now!)), b = Number(digits(before!)), rate = Number(stated) * (sign && sign !== "+" ? -1 : 1);
+		if (!b || /^(?:19|20)\d\d$/.test(digits(now!)) && /^(?:19|20)\d\d$/.test(digits(before!)) || nowUnit.slice(0, 1).toUpperCase() !== beforeUnit.slice(0, 1).toUpperCase()) return [];
+		const low = ((a - half(now!)) / (b + half(before!)) - 1) * 100, high = ((a + half(now!)) / (b - half(before!)) - 1) * 100, room = half(stated!) * 1.02;
+		return rate >= low - room && rate <= high + room ? [] : [`${match[0].replace(/\s+/g, " ")} is wrong: the result is ${((a / b - 1) * 100).toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
+	}));
+}
+
 /** "11,685 / 303,154 = 38.5%" in notes or a draft: divisions whose stated percentage is wrong. No facts are needed for this. */
 export function wrongDivisions(markdown: string): string[] {
 	const number = (text: string) => Number(text.replace(/,/g, "")), unit = (text = "") => text.slice(0, 1).toUpperCase();
-	return [...new Set([...markdown.replace(/\*\*|\[F[0-9a-f]{6}[^\]]*\]/g, "").matchAll(DIVISION)].flatMap((match) => {
+	const plain = markdown.replace(/\*\*|\[F[0-9a-f]{6}[^\]]*\]/g, "");
+	return [...new Set([...wrongGrowth(plain), ...[...plain.matchAll(DIVISION)].flatMap((match) => {
 		const [whole, above, first, below, second, stated] = match, step = 10 ** -(stated!.split(".")[1]?.length ?? 0);
 		if (unit(first) !== unit(second) || !number(below!)) return [];
 		const percent = (number(above!) / number(below!)) * 100;
 		// Rounded inputs such as 4.4 / 3.8 leave the last digit open. Exact ones do not.
 		const exact = [above!, below!].every((figure) => figure.replace(/\D/g, "").length >= 5);
 		return Math.abs(percent - number(stated!)) <= (exact ? 0.51 : 1.01) * step ? [] : [`${whole.replace(/\s+/g, " ")} is wrong: the result is ${percent.toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
-	}))];
+	})])];
 }

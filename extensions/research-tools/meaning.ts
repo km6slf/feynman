@@ -150,6 +150,13 @@ export function subjectBefore(quote: string, before: string, after = ""): string
 	return text.length < 20 ? undefined : `The quote starts in the middle of a passage and may be about one segment, group or product only. The source around it: "…${text} […] ${next}…". If that names a part of the company or study, name it in the claim and in the text.`;
 }
 
+/** "Both margins were flat or improving: 3.85% → 3.93%; 4.31% → 4.18%": one of the two went the other way. */
+export function bothMoveAlike(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), claim = /\bboth\b[^.;:]*?\b(?:(improv\w*|expand\w*|ros?e|rising|increas\w*|grew|growing|higher)|(declin\w*|fell|falling|shr[aiu]nk\w*|decreas\w*|narrow\w*|lower))\b/i.exec(text);
+	if (!claim) return [];
+	return [...text.matchAll(/(\d+(?:\.\d+)?)\s?%?\s*(?:→|->)\s*[~≈]?(\d+(?:\.\d+)?)\s?%/g)].filter(([, from, to]) => claim[1] ? Number(to) < Number(from) : Number(to) > Number(from)).map(([pair]) => `"both" is not true of ${pair}, which went the other way. Say it for each one separately`);
+}
+
 const MARGIN_RANK = /(?<!\b(?:may|can|could|will|would|might|to|and|or|that|which) )\b(?:(?:much |far |significantly |clearly |structurally )?(?:higher|lower|better|superior|thin(?:ner)?|fatter|wider|richer|stronger|weaker)[- ](?:absolute |operating |profit |net )*margins?|margins? (?:is|are|was|were) (?:much |far |well )?(?:higher|lower|above|below|thinner|better)|(?:far |well )?(?:above|below) \p{Lu}[\p{L}'’]+ (?:much )?(?:higher |lower )?(?:operating )?margins?)\b/iu;
 
 /** "Bolt is the higher-margin business", in a report whose own table says 3.9% against 4.2%. The two figures have to stand beside the claim. */

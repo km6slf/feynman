@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
+import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensions/research-tools/calculations.js";
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -350,6 +350,15 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Total revenue grew 5.0% [Faaaaa2]."), 1);
 	assert.equal(flagged("Membership fee revenue grew 5.0% [Faaaaa2]."), 0);
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
+});
+
+test("growth between two stated amounts is recalculated", () => {
+	const wrong = ["$5.907B, up 11.1% from $5.323B", "5,907 ÷ 5,323 − 1 = **+11.1%**", "+11.1% (5,907 ÷ 5,323 − 1)", "$90M down 5% from $100M"];
+	assert.deepEqual(wrong.map((text) => wrongDivisions(text).length), [1, 1, 1, 1]);
+	const right = ["$5.907B, up 11.0% from $5.323B", "$297.2 billion, up 10.1% from $269.9 billion", "+15.8% (4.4 ÷ 3.8 − 1)", "35.8 ÷ 29.5 − 1 ≈ +21.0%", "$90M, down 10% from $100M", "2025, up 10.3% from 2024"];
+	assert.deepEqual(right.flatMap((text) => wrongDivisions(text)), []);
+	assert.equal(bothMoveAlike("Both margins were roughly flat/slightly improving: Acme 3.85% → 3.93%; Bolt ~4.31% → ~4.18%.").length, 1);
+	assert.deepEqual(["Both margins rose: 3.85% → 3.93%; 4.1% → 4.2%.", "Acme improved (3.85% → 3.93%); Bolt fell (4.31% → 4.18%)."].flatMap(bothMoveAlike), []);
 });
 
 test("a quote that starts in the middle of a passage shows what it is about", () => {

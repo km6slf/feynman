@@ -10,7 +10,7 @@ import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDi
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
@@ -271,7 +271,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of [...foreignSubjects(sentence, facts, ledgerText), ...foreignSources(sentence, facts, listed)]) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...marginWithoutFigures(sentence), ...omittedFigures(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
+			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...marginWithoutFigures(sentence), ...omittedFigures(sentence), ...bothMoveAlike(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
