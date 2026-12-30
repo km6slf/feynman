@@ -211,6 +211,24 @@ type Problem = { names?: string[]; conflicts?: string[]; columns?: string; line:
 const STATED_NOTE = "Your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action.";
 export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; exclusiveClaims: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; /** Every claim that something is missing, also those whose searches were run. */ absences: string[]; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
+const SCALE_WORD: Record<string, string> = { k: "thousand", m: "million", b: "billion" };
+
+/**
+ * "Paid members rose to 84,100" from a table in thousands: the reader sees a number that is a thousand times too small.
+ * Counts are checked only against tables in thousands: a table of amounts in millions also lists plain counts, such as stores.
+ */
+export function lostScale(sentence: string, facts: Map<string, Fact>, header = ""): string[] {
+	const items = quantities(sentence), text = `${header} ${sentence}`.replace(/\[[^\]]*\]/g, " ");
+	return [...new Set(tagsIn(sentence))].flatMap((id) => {
+		const fact = facts.get(id), word = SCALE_WORD[fact?.scale ?? ""];
+		if (!fact || !word || items.some((item) => item.unit === fact.scale) || new RegExp(`\\b${word}s?\\b|\\$\\s?${fact.scale}\\b|\\(000`, "i").test(text)) return [];
+		const bare = quantities(fact.quote).filter((item) => !item.unit);
+		return items.filter((item) => !item.unit && /\d,\d{3}/.test(item.text) && (item.currency || fact.scale === "k") && bare.some((other) => other.value === item.value)
+			&& !new RegExp(`[÷×*/]\\s*\\(?${item.text.replace(/[$]/g, "\\$&")}|${item.text.replace(/[$]/g, "\\$&")}\\)?\\s*[÷×*/]`).test(sentence))
+			.map((item) => `the source gives ${item.text} in ${word}s. Write "${item.text} ${word}", or the full amount`);
+	}).filter((message, index, all) => all.indexOf(message) === index);
+}
+
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
 	/** The terms after "searched for", and those that no search was run for. A search for "eCommerce" also covers "eCommerce sales". */
 	const searchesNamed = (sentence: string) => {
@@ -245,7 +263,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of [...foreignSubjects(sentence, facts, ledgerText), ...foreignSources(sentence, facts, listed)]) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
+			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);

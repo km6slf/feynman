@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
-import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
+import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, weakReasons, leftOutScope, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
@@ -789,4 +789,16 @@ test("a figure for a part of the company is not given to the whole", () => {
 	facts.set("F0dbd68", { id: "F0dbd68", claim: "Bolt opened 28 stores.", quote: "We opened 28 stores: 18 in the U.S., five in our Canadian segment and five elsewhere.", source: "https://example.com/10-k" } as Fact);
 	assert.equal(leftOutScope("Bolt opened 28 stores [F0dbd68].", facts).length, 0);
 	assert.deepEqual(foreignSubjects("Excluding FX, sales rose 8% [F0dbd67].", facts, "excluding fx"), []);
+});
+
+test("a count from a table in thousands keeps its scale", () => {
+	const make = (id: string, quote: string, scale: string): [string, Fact] => [id, { id, claim: quote, quote, scale, source: "https://example.com/10-k" } as Fact];
+	const facts = new Map([make("F0dbd67", "Paid members 84,100 81,000 76,200", "k"), make("F0dbd68", "Net sales 297,247 269,912 Stores 10,955 10,771", "m")]);
+	assert.equal(lostScale("Paid members 81,000 (2025) → 84,100 (2026) [F0dbd67].", facts).length, 2);
+	assert.deepEqual(lostScale("Paid members 81,000 thousand → 84,100 thousand [F0dbd67].", facts), []);
+	assert.deepEqual(lostScale("Paid members rose to 84.1 million [F0dbd67].", facts), []);
+	assert.deepEqual(lostScale("| Members | 84,100 [F0dbd67] |", facts, "| Item | 2026 (in thousands) |"), []);
+	assert.equal(lostScale("Net sales were $297,247 in 2026 [F0dbd68].", facts).length, 1);
+	assert.deepEqual(lostScale("It runs 10,955 stores [F0dbd68].", facts), []);
+	assert.deepEqual(lostScale("Growth was 10.1% (our calculation from [F0dbd68]: $297,247 ÷ $269,912 − 1).", facts), []);
 });
