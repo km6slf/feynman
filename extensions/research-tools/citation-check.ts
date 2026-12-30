@@ -142,14 +142,59 @@ export const uncheckedFigures = (markdown: string, evidence: string): { figures:
 	figuresMissingFrom(evidence, markdown).map(([text, unchecked]) => ({ figures: unchecked, text }));
 
 /** Entries in the baseline's source lists that the current lists no longer hold, under any link or title. */
-export function droppedSources(baseline: string, current: string): string[] {
+export const droppedSources = (baseline: string, current: string): string[] => droppedEntries(baseline, current).map(({ text }) => text.slice(0, 300));
+
+function droppedEntries(baseline: string, current: string): SourceEntry[] {
 	const titleWords = (text: string) => new Set(words(text.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^arxiv$/.test(word)));
 	const keys = (entry: SourceEntry) => [entry.arxivId, entry.doi?.toLowerCase(), ...entry.urls.map(sourceKey)].filter(Boolean);
 	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text }) => titleWords(text));
 	return parseSourceEntries(baseline).filter((entry) => {
 		const wanted = [...titleWords(entry.text)];
 		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => wanted.filter((word) => other.has(word)).length >= wanted.length * 0.6));
-	}).map(({ text }) => text.slice(0, 300));
+	});
+}
+
+const wordsOf = (text: string) => [...new Set(words(text.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^(?:arxiv|with|from|findings|neurips|iclr|icml|emnlp)$/.test(word)))];
+
+/** The title that a page gives itself. The ACL Anthology has one for each PDF at the address without ".pdf". */
+async function pageTitle(url: string): Promise<string | undefined> {
+	const address = /^https?:\/\/aclanthology\.org\//i.test(url) ? url.replace(/\.pdf$/i, "/") : url;
+	try {
+		const { hostname } = new URL(address);
+		if (!hostname.includes(".") || /^[\d.]+$|:|\.(?:local|internal|lan|localhost)$/i.test(hostname)) return undefined;
+		return await withTimeout(URL_TIMEOUT_MS, async (signal) => {
+			const response = await fetch(address, { headers: { accept: "text/html", "user-agent": "Mozilla/5.0 (compatible; feynman-citation-check/1.0)" }, signal });
+			if (!response.ok || !/html/i.test(response.headers.get("content-type") ?? "")) { await response.body?.cancel(); return undefined; }
+			return /<title[^>]*>([^<]+)/i.exec((await response.text()).slice(0, 200_000))?.[1]?.replace(/\s+/g, " ").trim();
+		});
+	} catch { return undefined; }
+}
+
+/** Dropped sources that exist under the title the draft gave: nobody may remove them as unconfirmed. */
+async function realAmongDropped(dropped: SourceEntry[]): Promise<{ entry: string; foundTitle: string }[]> {
+	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
+	const linkOnly = dropped.filter((entry) => !entry.arxivId && !entry.doi && entry.urls.length).slice(0, MAX_URL_CHECKS);
+	const [arxiv, dois, titles] = await Promise.all([
+		lookUpArxiv(unique(dropped.map((entry) => entry.arxivId))), lookUpDois(unique(dropped.map((entry) => entry.doi))),
+		Promise.all(linkOnly.map(async (entry) => [entry, await pageTitle(entry.urls[0]!)] as const)).then((pairs) => new Map(pairs)),
+	]);
+	return dropped.flatMap((entry) => {
+		const record = entry.arxivId ? arxiv.get(entry.arxivId) : entry.doi ? dois.get(entry.doi) : undefined, cited = wordsOf(entry.text);
+		const title = record && typeof record === "object" ? (looksLikeAnotherPaper(entry.text, record) ? undefined : record.title) : titles.get(entry);
+		const known = new Set(words(title ?? ""));
+		if (!title || !record && cited.filter((word) => known.has(word)).length < Math.max(1, cited.length * 0.3)) return [];
+		return [{ entry: entry.text.slice(0, 300), foundTitle: title }];
+	});
+}
+
+/** A paper with a title like the cited one, for dropped sources whose own link proves nothing. It may be another paper. */
+async function similarPaper(entry: string): Promise<string | undefined> {
+	const cited = wordsOf(entry.replace(LIST_ITEM, "").split(/\s[—–]\s/)[0]!.replace(/\([^)]*\)/g, " "));
+	if (cited.length < 2) return undefined;
+	try {
+		const result = await testableScienceDatabases.scienceDatabaseSearch({ source: "openalex", query: cited.join(" ") });
+		return arrayValue(result.results).slice(0, 5).map((item) => toRecord(item)?.title).find((title) => { const known = new Set(words(title ?? "")); return cited.filter((word) => known.has(word)).length >= Math.max(2, cited.length * 0.7); });
+	} catch { return undefined; }
 }
 
 function toRecord(value: unknown): SourceRecord | undefined {
@@ -220,9 +265,11 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 	const linkProblems = (state: UrlState) => linkOnly.flatMap(({ line, text, urls }) => urls.filter((url) => (urlStates.get(url) ?? "not_opened") === state).map((url) => ({ line, url, entry: text })));
 	const deadUrls = linkProblems("dead"), notOpenedUrls = linkProblems("not_opened");
 	const dropped = baseline === undefined ? undefined : droppedFigures(baseline, markdown);
-	const lostSources = baseline === undefined ? [] : droppedSources(baseline, markdown);
+	const lost = baseline === undefined ? [] : droppedEntries(baseline, markdown), droppedButReal = await realAmongDropped(lost);
+	const lostSources = await Promise.all(lost.map(({ text }) => text.slice(0, 300)).filter((text) => !droppedButReal.some(({ entry }) => entry === text)).slice(0, 20)
+		.map(async (entry) => { const similar = await similarPaper(entry); return similar ? { entry, similarPaper: similar } : { entry }; }));
 	const unchecked = evidence === undefined ? undefined : uncheckedFigures(markdown, evidence);
-	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length && !unchecked?.length;
+	const ok = entries.length > 0 && !titleProblems.length && !notFound.length && !missingUrl.length && !deadUrls.length && !notChecked.length && !notOpenedUrls.length && !dropped?.length && !droppedButReal.length && !unchecked?.length;
 	return {
 		ok,
 		sourcesListed: entries.length,
@@ -230,7 +277,7 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 		...(entries.length ? {} : { note: "No Sources or References list was found in this file, so no titles were checked." }),
 		titleProblems, notFound, deadUrls, notOpenedUrls, notChecked, missingUrl,
 		...(dropped ? { droppedFigures: dropped } : {}),
-		...(baseline === undefined ? {} : { droppedSources: lostSources }),
+		...(baseline === undefined ? {} : { droppedSources: lostSources, droppedButReal }),
 		...(unchecked ? { uncheckedFigures: unchecked } : {}),
 		nextSteps: [
 			...(titleProblems.length ? ["titleProblems: if officialTitle is the paper you meant, write it in full in that entry. If it is a different paper (likely where possiblyDifferentPaper is set), search for the cited title. If no such paper exists, remove the source and every claim that depends only on it."] : []),
@@ -240,7 +287,8 @@ export async function checkCitations(markdown: string, baseline?: string, eviden
 			...(notChecked.length ? ["notChecked: the index did not answer. This says nothing about the source; run the check again or confirm it in another index."] : []),
 			...(missingUrl.length ? ["missingUrl: add the direct URL."] : []),
 			...(dropped?.length ? ["droppedFigures: restore each figure unless the evidence file shows the full source contradicts it or does not contain it, or that the source does not exist. List every figure you leave out, with that reason, in the provenance file."] : []),
-			...(lostSources.length ? ["droppedSources: the draft listed these and this file does not. If the text still names one and you confirmed that it exists, list it with its link under a `## Also mentioned` heading. Leave out sources that do not exist or that nothing mentions."] : []),
+			...(droppedButReal.length ? ["droppedButReal: these sources exist; this check just found their titles. Do not remove a source because it was not opened. Open it, keep what the draft says about it if the source supports it, and list it again with its link. If only its existence is confirmed, list it under `## Also mentioned`."] : []),
+			...(lostSources.length ? ["droppedSources: the draft listed these and this file does not. If the text still names one and you confirmed that it exists, list it with its link under a `## Also mentioned` heading. Where similarPaper is given, look that paper up: if it is the one the draft meant, restore the source and what the draft says about it. Leave out sources that do not exist or that nothing mentions."] : []),
 			...(unchecked?.length ? ["uncheckedFigures: the evidence file has no row for these figures. Open each source, copy the sentence that states the figure into the evidence file, and correct the artifact if the source says something else. Do not add a row without a quote from the source."] : []),
 		],
 	};

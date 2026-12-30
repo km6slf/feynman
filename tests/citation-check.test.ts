@@ -194,3 +194,24 @@ test("sources that a report loses are listed, unless they moved to another link 
 	assert.deepEqual(droppedSources(draft, report), ["1. SpecCoT step-level speculation. https://aclanthology.org/a.pdf"]);
 	assert.deepEqual(parseSourceEntries(report).map(({ line, arxivId }) => [line, arxivId]), [[7, "2203.15556"], [11, "2506.05333"], [12, "2408.00724"]]);
 });
+
+test("a dropped source that exists must come back, and an invented one may go", async () => {
+	stubIndexes();
+	const indexes = globalThis.fetch;
+	globalThis.fetch = async (input, init) => {
+		const url = new URL(String(input));
+		const html = (title: string) => new Response(`<html><head><title>${title}</title></head></html>`, { headers: { "content-type": "text/html" } });
+		if (url.href === "https://aclanthology.org/2025.x.1/") return html("SpecCoT: Accelerating Chain-of-Thought Reasoning - ACL Anthology");
+		if (url.hostname === "parked.example.org") return html("Domain for sale");
+		if (url.hostname === "api.openalex.org") return Response.json({ results: [] });
+		return indexes(input, init);
+	};
+	const draft = ["# D", "", "## Sources", "", "1. SpecCoT (ACL 2025) — https://aclanthology.org/2025.x.1.pdf", "2. ProRL prolonged reinforcement learning — https://arxiv.org/abs/2505.24864", "3. Quantum Herding of Tokens — https://parked.example.org/a", "4. Invented Paper on Llamas — arXiv:2501.99999", "5. Generative Verifiers: Reward Modeling as Next-Token Prediction — https://arxiv.org/abs/2408.15240"].join("\n");
+	const report = `# R\n\n## Sources\n\n1. ${TITLES["2408.15240"]} — https://arxiv.org/abs/2408.15240`;
+	const result = (await checkCitations(report, draft)) as unknown as { ok: boolean; droppedButReal: { entry: string }[]; droppedSources: { entry: string }[] };
+	assert.equal(result.ok, false);
+	assert.deepEqual(result.droppedButReal.map(({ entry }) => entry.slice(0, 2)), ["1.", "2."]);
+	assert.deepEqual(result.droppedSources.map(({ entry }) => entry.slice(0, 2)), ["3.", "4."]);
+	const restored = (await checkCitations(`${report}\n2. ${TITLES["2505.24864"]} — https://arxiv.org/abs/2505.24864\n\n## Also mentioned\n\n- SpecCoT: Accelerating Chain-of-Thought Reasoning — https://aclanthology.org/2025.x.1.pdf`, draft)) as unknown as { droppedButReal: unknown[] };
+	assert.deepEqual(restored.droppedButReal, []);
+});
