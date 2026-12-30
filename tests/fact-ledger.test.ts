@@ -703,3 +703,13 @@ test("a review may not answer a question about full years with one quarter", () 
 	assert.deepEqual(gaps("FY2025–FY2026", "$79.3B→$99.6B (+25.6%); Q4 +27%"), []);
 	assert.deepEqual(gaps("Q4 FY2026", "Q4 global +24%"), []);
 });
+
+test("a calculation may write a cited amount in another form", () => {
+	const facts = new Map([["F111111", { ...fact(save(opened(page(PAPER, "Fees were $4.4 billion.")), "Fees were $4.4 billion", "Fees were $4.4 billion.", PAPER)), id: "F111111" }], ["F222222", { ...fact(save(opened(page(PAPER, "Net sales were $706,413 million.")), "Net sales were $706,413 million", "Net sales were $706,413 million.", PAPER)), id: "F222222" }]]);
+	const problems = (working: string, before = "Fees are") => { const { calculationsNotReproduced, wrongCalculations } = checkDraft(`${before} (our calculation: ${working}, from [F111111], [F222222]).`, facts, new Set()).problems; return [calculationsNotReproduced.length, wrongCalculations.length]; };
+	for (const working of ["4,400 ÷ 706,413 = 0.62%", "4.4 ÷ 706.413 = 0.62%", "4.4 ÷ 706.4 = 0.62%"]) assert.deepEqual(problems(working), [0, 0], working);
+	assert.deepEqual(problems("4.4 ÷ 706.4 = 0.62%", "Fees are part of $706.4B in net sales"), [0, 0]);
+	assert.deepEqual(problems("4,400 ÷ 706,413 = 0.9%"), [0, 1]);
+	assert.deepEqual(problems("4,500 ÷ 706,413 = 0.64%"), [1, 0]);
+	assert.deepEqual(problems("4.4 ÷ 706.4 = 0.62%", "Fees are part of $709.4B in net sales"), [1, 0]);
+});

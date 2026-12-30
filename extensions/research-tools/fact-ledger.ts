@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
-import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
+import { amount, type Calculation, confirmLabels, recalculate, restates } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
@@ -88,6 +88,7 @@ const isFileName = (title: string | undefined): boolean =>
 export function sourceKind(source: string, given?: string): string | undefined {
 	if (/^https?:\/\/(?:[\w-]+\.)*sec\.gov\//i.test(source)) return "official filing";
 	if (/^https?:\/\/(?:[\w-]+\.)*arxiv\.org\//i.test(source) && (!given || /peer/i.test(given))) return "arXiv copy, peer review not checked";
+	if (/annual[-_+ ]?report[^/]*$/i.test(source) && /statistic|peer|preprint|news/i.test(given ?? "")) return "annual report";
 	return given;
 }
 
@@ -257,7 +258,8 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (UNREPEATED.test(sentence)) unrepeated.add(row.line);
 				// In calculations a scaled amount replaces the bare one; per-share amounts keep both readings.
 				const inputs = ids.flatMap((id) => { const own = claimed.get(id)?.length ? claimed.get(id)! : quantities(facts.get(id)?.quote ?? ""); return own.flatMap((item) => { const scaled = withScale([item], facts.get(id)?.scale); return scaled.length && !item.value.includes(".") ? scaled : [item, ...scaled]; }); });
-				if (missing.length) recalculated.push({ ...row, ids, calculations: stated.filter((item) => missing.includes(item.text)).map((item) => recalculate(item, inputs, sentence, stated)) });
+				const open = stated.filter((item) => missing.includes(item.text) && !restates(item, sentence, inputs));
+				if (open.length) recalculated.push({ ...row, ids, calculations: open.map((item) => recalculate(item, inputs, sentence, stated)) });
 				continue;
 			}
 			if (OPEN_LABEL.test(sentence)) { if (missing.length || !ids.length) labelled.push({ ...row, ...(missing.length ? { figures: missing } : {}) }); continue; }

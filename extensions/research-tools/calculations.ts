@@ -31,6 +31,17 @@ function operand(value: string, unit: string, inputs: Quantity[]): number | unde
 	return undefined;
 }
 
+/**
+ * True when the cited facts state this number in another form: "4,400" or "4.4" beside an operator for $4.4 billion,
+ * and "$706.4B" for $706,413 million.
+ */
+export function restates(item: Quantity, sentence: string, inputs: Quantity[]): boolean {
+	if (item.unit === "%" || item.value.replace(/\D/g, "").replace(/^0+/, "").length < 2) return false;
+	if (item.unit) return item.unit in SCALES && item.value.replace(/\D/g, "").length >= 3 && operand(item.value, item.unit, inputs) !== undefined;
+	const text = item.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return !item.currency && operand(item.value, "", inputs) !== undefined && new RegExp(`[÷/×*−+]\\s*\\(?${text}(?![\\d.,]\\d)|(?<![\\d.,])${text}\\)?\\s*[÷/×*−+]`).test(sentence);
+}
+
 /** Works out "(11,685 − 10,383) ÷ 10,383". Returns undefined when the tokens are not a complete formula. */
 function evaluate(tokens: Token[]): number | undefined {
 	let at = 0;
