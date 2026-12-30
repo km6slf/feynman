@@ -16,15 +16,19 @@ export type LeftOut = { source: string; passage: string };
  */
 export function figuresLeftOut(markdown: string, saved: Quantity[], pages: { url: string; content: string }[], read: (text: string) => Quantity[]): LeftOut[] {
 	const terms = [...new Set([...markdown.matchAll(SEARCH_LIST)].flatMap((match) => [...match[1]!.matchAll(/["“]([^"”]+)["”]/g)].map((term) => term[1]!.trim().toLowerCase())))].filter((term) => term.length > 3 && !NOT_A_TOPIC.test(term));
+	return passagesAbout(terms, saved, pages, read);
+}
+
+function passagesAbout(terms: string[], saved: Quantity[], pages: { url: string; content: string }[], read: (text: string) => Quantity[]): LeftOut[] {
 	if (!terms.length) return [];
 	const known = saved.map(amount).filter(Number.isFinite), found: (LeftOut & { amounts: number })[] = [];
 	for (const { url, content } of new Map(pages.map((page) => [page.url, page])).values()) {
 		const text = withoutTags(content).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " "), lower = text.toLowerCase();
 		for (const term of terms) for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) {
-			if (/[a-z]/.test(lower[at - 1] ?? "") || /[a-z]/.test(lower[at + term.length] ?? "")) continue;
+			if (/[a-z]/.test(lower[at - 1] ?? "") || /^(?!s\b)[a-z]/.test(lower.slice(at + term.length, at + term.length + 2))) continue;
 			// The sentence, or as much of it as stands near the term: a table before it has no full stop.
 			const before = text.slice(Math.max(0, at - NEAR), at), after = text.slice(at, at + term.length + NEAR);
-			const passage = (before.split(/[.!?;]\s+(?=[A-Z])/).at(-1)! + after.split(/(?<=[.!?;])\s+(?=[A-Z\d•])/)[0]!).trim();
+			const passage = (before.split(/[.!?;]\s+(?=[A-Z]|$)/).at(-1)! + after.split(/(?<=[.!?;])\s+(?=[A-Z\d•])/)[0]!).trim();
 			const amounts = read(passage).filter((item) => /^[bmt]$/.test(item.unit) && item.currency).map(amount);
 			if (amounts.length < 2 || amounts.some((item) => known.some((other) => Math.abs(item - other) <= 1e-6 * item))) continue;
 			if (!found.some((item) => item.passage.includes(passage.slice(-60)))) found.push({ source: url, passage: `…${passage}…`, amounts: amounts.length });
@@ -32,3 +36,30 @@ export function figuresLeftOut(markdown: string, saved: Quantity[], pages: { url
 	}
 	return found.sort((left, right) => right.amounts - left.amounts).slice(0, 5).map(({ source, passage }) => ({ source, passage }));
 }
+
+const PLAIN_WORD = /^(?:a|an|the|and|or|of|in|on|as|for|to|by|with|from|at|is|are|was|were|be|not|no|nor|only|neither|either|both|it|its|their|this|that|these|full|year|line|lines|total|company|companies|report|reports|reported|disclose|discloses|disclosed|state|states|stated|publish|publishes|published|standalone|absolute|separate|separately|figure|figures|amount|amounts|dollars?|materials?|read|release|releases|filings?|found|searched)$/;
+
+/** What a statement such as "reports no membership-fee line" is about: a table row's label, or pairs of words in the sentence. */
+export function topicsOf(statement: string): string[] {
+	const row = /^\s*\|([^|]*)\|/.exec(statement), said = statement.replace(/\*+/g, "").replace(/^[-•\s]+/, "");
+	const what = row?.[1] ?? /\b(?:reports?|discloses?|publish(?:es)?|provides?|gives?|states?)\s+no\s+([^.,;:|([]+)/i.exec(said)?.[1]
+		?? /(?:\bnot|n't)\s+(?:\w+\s+)?(?:disclose|report|publish|state|break out)\s+([^.,;:|([]+)/i.exec(said)?.[1]
+		?? /([^.;|()]+?):?\s+(?:(?:is|are|was|were)\s+)?(?:not|never)\b/i.exec(said)?.[1] ?? "";
+	const text = what.replace(/\[[^\]]*\]|["“][^"”]*["”]|\([^)]*\)/g, " , ").replace(/\*+/g, "").toLowerCase();
+	const topics = new Set<string>();
+	for (const part of text.split(/[^a-z\s'’-]+/)) {
+		const words = part.trim().split(/\s+/).filter(Boolean);
+		for (const [index, word] of words.entries()) {
+			if (/^[a-z]+-[a-z]{3,}$/.test(word) && word !== "full-year") { topics.add(word.replace("-", " ")); topics.add(word.replace("-", "")); topics.add(word); }
+			const next = words[index + 1];
+			if (next && !word.includes("-") && ![word, next].some((item) => item.length < 3 || PLAIN_WORD.test(item))) topics.add(`${word} ${next}`);
+		}
+	}
+	return [...topics].map((topic) => topic.replace(/s$/, "")).filter((topic) => topic.length > 5 && !NOT_A_TOPIC.test(topic));
+}
+
+/** Passages that state amounts for what a draft says is not disclosed. */
+export const contradictionsOf = (statements: string[], saved: Quantity[], pages: { url: string; content: string }[], read: (text: string) => Quantity[]): LeftOut[] =>
+	[...new Set(statements.flatMap(topicsOf))].map((topic) => passagesAbout([topic], saved, pages, read).slice(0, 2)).flatMap((found) => found.map((item, rank) => ({ ...item, rank })))
+		.sort((left, right) => left.rank - right.rank).map(({ source, passage }) => ({ source, passage }))
+		.filter(({ passage }, index, all) => all.findIndex((other) => other.passage === passage) === index).slice(0, 6);

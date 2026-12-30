@@ -12,7 +12,7 @@ import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, re
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
-import { figuresLeftOut } from "./unsaved-figures.js";
+import { contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -270,7 +270,7 @@ function link(source: string): string {
 	return key.startsWith("arxiv:") ? `https://arxiv.org/abs/${key.slice(6)}` : key.startsWith("doi:") ? `https://doi.org/${key.slice(4)}` : source;
 }
 
-const savedQuantities = (facts: Map<string, Fact>): Quantity[] => [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
+export const savedQuantities = (facts: Map<string, Fact>): Quantity[] => [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
 
 /** Replaces fact IDs with numbered citations and builds Sources and the evidence file from the ledger. */
 export function renderReport(markdown: string, facts: Map<string, Fact>): { report: string; evidence: string } {
@@ -466,7 +466,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			}
 			// Shown once: the agent decides whether a passage answers the question.
 			const sources = new Set([...facts.values()].map((fact) => sourceKey(fact.source)));
-			const leftOut = ok && params.output && !held ? figuresLeftOut(markdown, savedQuantities(facts), storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => sources.has(sourceKey(url))), quantities).filter(({ passage }) => !shownLeftOut.has(passage)) : [];
+			const pages = () => storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => sources.has(sourceKey(url)));
+			const absent = check.problems.claimsOfAbsence, statedInSources = absent.length ? contradictionsOf(absent.map(({ text }) => text), savedQuantities(facts), pages(), quantities) : [];
+			const leftOut = ok && params.output && !held ? figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities).filter(({ passage }) => !shownLeftOut.has(passage)) : [];
 			for (const { passage } of leftOut) shownLeftOut.add(passage);
 			if (ok && params.output && !held && !leftOut.length) {
 				const rendered = renderReport(markdown, facts), evidence = rendered.evidence;
@@ -480,12 +482,14 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			return reply({
 				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
+				...(statedInSources.length ? { statedInSources } : {}),
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
 				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
 				...(params.output ? { written: ok && !held && !leftOut.length ? written : `Nothing was written. ${held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
+					...(statedInSources.length ? ["statedInSources: your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action."] : []),
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",

@@ -9,7 +9,7 @@ import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFact
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
-import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
+import { contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
@@ -274,6 +274,19 @@ test("bold type does not hide a claim of absence", () => {
 	assert.equal(flagged("The study reports no difference between the groups."), 0);
 	assert.equal(flagged("Operating margins are computed, not reported lines."), 0);
 	assert.equal(checkDraft("Walmart does **not** report a standalone membership-fee line.", new Map(), new Set()).problems.claimsOfAbsence.length, 1);
+});
+
+test("the sources' own words answer a claim that something is not disclosed", () => {
+	const pages = [{ url: PAPER, content: "Sales rose to $706 billion, from $674 billion. Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024. Of total net sales, approximately $99.6 billion and $79.3 billion related to eCommerce for fiscal 2026 and 2025." }];
+	const shown = (text: string, saved = "") => contradictionsOf([text], quantities(saved), pages, quantities).map(({ passage }) => passage).join("\n");
+	for (const text of ["Walmart reports no standalone membership-fee line; it reports other income.", "| Membership fees | $5,907M | **not disclosed** as a line |"]) {
+		assert.match(shown(text), /\$4\.4 billion/);
+		assert.doesNotMatch(shown(text), /\$706|\$99\.6/);
+	}
+	assert.match(shown("Absolute e-commerce revenue dollars are **not disclosed** in either report."), /\$99\.6 billion/);
+	assert.equal(shown("Walmart does not disclose international comp sales."), "");
+	assert.equal(shown("Walmart reports no standalone membership-fee line.", "$4.4 billion"), "");
+	assert.deepEqual(topicsOf("The figure is not reported."), []);
 });
 
 test("a publication date counts only when the document states it", () => {
