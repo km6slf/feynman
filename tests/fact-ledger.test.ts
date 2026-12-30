@@ -550,6 +550,10 @@ test("a judgment in the summary must be in the review before the report is writt
 	const saved = fact(save(opened(page(PAPER, "Acme fees were $5.9 billion. Bolt fees were $6.7 billion.")), "Acme fees were $5.9 billion and Bolt fees $6.7 billion", "Acme fees were $5.9 billion. Bolt fees were $6.7 billion.", PAPER));
 	writeFileSync(at(".drafts/deal-facts.jsonl"), `${JSON.stringify(saved)}\n`);
 	writeFileSync(at(".drafts/deal-cited.md"), `# Deal\n\n## Executive summary\n\nBolt has a smaller, flat fee line of $6.7 billion [${saved.id}].\n\n## Evidence (per fact)\n\n- **${saved.id}** — words of my own [${saved.id}]\n`);
+	// A verifier copied the text with fact IDs, wrote the numbered version over it and deleted the copy.
+	writeFileSync(at(".drafts/deal-draft2.md"), "# Deal\n");
+	await assert.rejects(tools.get("feynman_fact_check")!.execute("1", { path: "outputs/.drafts/deal-draft2.md", ledger: "outputs/.drafts/deal-facts.jsonl", output: "outputs/.drafts/deal-cited.md" }, undefined, undefined, { cwd }), /deal-rendered\.md/);
+	assert.match(readFileSync(at(".drafts/deal-cited.md"), "utf8"), /\[F[0-9a-f]{6}\]/);
 	const build = async () => (await tools.get("feynman_fact_check")!.execute("1", { path: "outputs/.drafts/deal-cited.md", ledger: "outputs/.drafts/deal-facts.jsonl", output: "outputs/deal.md" }, undefined, undefined, { cwd })).details;
 	const review = (text: string) => writeFileSync(at(".drafts/deal-verification.md"), text);
 	writeFileSync(at(".plans/deal.md"), "Plan\n\n## The user's question, word for word\n\nCompare fees.");

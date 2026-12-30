@@ -504,6 +504,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const ok = check.blocking === 0;
 			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
+			// With a copy as path, the text with fact IDs would still be lost: these two names belong to it.
+			if (params.output && /-(?:draft|cited|revised)\.md$/.test(params.output)) throw new Error(`${params.output} is the name of the text with fact IDs, which later corrections need. Keep that text there, give it as path, and write the numbered version to ${params.output.replace(/-(?:draft|cited|revised)\.md$/, "-rendered.md")}.`);
 			let held = ok && params.output ? await missingReview(at(ctx?.cwd, params.output), params.ledger, judgments) : undefined, warning = "";
 			if (held) {
 				// Asking the same thing for ever helps nobody: after two new reviews the report is written and says what was not reviewed.
