@@ -43,7 +43,7 @@ Write the evidence file to the path the parent gives, or `outputs/.drafts/<slug>
 
 Save steps, not checks:
 - Start with `feynman_fact_check` on the draft: it lists the figures without a fact and the figures their fact does not state. That list, plus the draft's main claims without figures, is your whole task. Work through it from the top.
-- Right after that first check, copy the draft to your output file (`cp`), and make every correction there with `edit`, group by group. From then on run the check on the output file, not on the draft. Work that is only in your memory is lost when a long session is summarized; what is in the file stays.
+- Right after that first check, copy the draft to your output file once (`cp -n`, which leaves a file that already exists alone), and make every correction there with `edit`, group by group. From then on run the check on the output file, not on the draft. Work that is only in your memory is lost when a long session is summarized; what is in the file stays.
 - After such a summary, go on from the output file and the ledger. Do not start again with the draft, and do not reopen a source for a claim that a saved fact already states.
 - Save facts only for claims that are in the draft. Do not collect other findings from a source, and do not open sources the draft does not need.
 - When you attach a fact from another source than the one the text or table row names, correct the name there too.

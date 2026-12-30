@@ -538,8 +538,8 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	const dir = mkdtempSync(join(tmpdir(), "facts-"));
 	type Tool = { name: string; execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> };
 	const tools = new Map<string, Tool>(); type Hook = (event: unknown, ctx: unknown) => Promise<{ content: { text: string }[] } | undefined>;
-	const hooks: Hook[] = [], hook = async (event: unknown) => (await Promise.all(hooks.map((handler) => handler(event, { cwd: dir })))).filter(Boolean);
-	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (name: string, handler: Hook) => { if (name === "tool_result") hooks.push(handler); }, getActiveTools: () => [] } as never);
+	const hooks: Hook[] = [], calls: Hook[] = [], hook = async (event: unknown) => (await Promise.all(hooks.map((handler) => handler(event, { cwd: dir })))).filter(Boolean);
+	registerFactLedgerTools({ registerTool: (tool: Tool) => tools.set(tool.name, tool), on: (name: string, handler: Hook) => { if (name === "tool_result") hooks.push(handler); if (name === "tool_call") calls.push(handler); }, getActiveTools: () => [] } as never);
 	const run = async (name: string, params: unknown) => (await tools.get(name)!.execute("1", params, undefined, undefined, { cwd: dir })).details;
 	await hook(page(PAPER, oracle));
 	const ledger = "outputs/.drafts/x-facts.jsonl";
@@ -548,14 +548,22 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	assert.deepEqual([before.factsInLedger, (before.figuresWithoutFact as unknown[]).length], [0, 1]);
 	assert.deepEqual([before.textUnchanged, before.firstStep], [undefined, undefined]);
 	writeFileSync(join(dir, "d-draft.md"), "It reaches 96.4%.\n");
-	assert.match(String((await run("feynman_fact_check", { path: "d-draft.md", ledger })).firstStep), /cp d-draft\.md d-cited\.md/);
+	assert.match(String((await run("feynman_fact_check", { path: "d-draft.md", ledger })).firstStep), /cp -n d-draft\.md d-cited\.md/);
 	assert.match(String((await run("feynman_fact_check", { path: "d.md", ledger })).textUnchanged), /has not changed since your last check.*a few lines at a time/);
 	// Lookup after lookup without a correction: the sixth reminds the agent, and a change to the text starts the count again.
 	const lookup = async () => (await hook({ toolName: "web_search", input: {}, content: [] })).flatMap((reply) => reply!.content).filter(({ text }) => /lookups in a row/.test(text)).length;
 	const lookUp = async (times: number) => { const reminders: number[] = []; for (let at = 0; at < times; at++) reminders.push(await lookup()); return reminders; };
-	assert.deepEqual(await lookUp(6), [0, 0, 0, 0, 0, 1]);
+	assert.deepEqual(await lookUp(6), [0, 0, 0, 0, 0, 0], "a reviewer only reads the text");
+	writeFileSync(join(dir, "d.md"), "It reaches 96.4 pct.\n");
+	assert.deepEqual(await lookUp(7), [0, 0, 0, 0, 0, 0, 1]);
 	writeFileSync(join(dir, "d.md"), "It reaches 96.4 percent.\n");
 	assert.deepEqual(await lookUp(7), [0, 0, 0, 0, 0, 0, 1]);
+	const blocked = async () => (await Promise.all(calls.map((handler) => handler({ toolName: "fetch_content", input: {} }, { cwd: dir })))).filter((reply) => (reply as { block?: boolean } | undefined)?.block).length;
+	assert.equal(await blocked(), 0);
+	await lookUp(6);
+	assert.equal(await blocked(), 1);
+	writeFileSync(join(dir, "d.md"), "It reaches 96.4 per cent.\n");
+	assert.equal(await blocked(), 0);
 	const result = await run("feynman_fact_save", { ledger, facts: [{ claim: "Oracle@N reaches 96.4%", quote: oracle, source: PAPER }, { claim: "It reaches 99.1%", quote: oracle, source: PAPER }] });
 	const [saved] = result.saved as { id: string }[];
 	assert.equal((result.rejected as unknown[]).length, 1);

@@ -474,12 +474,22 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const lostHeld = new Map<string, number>();
 	const lastChecked = new Map<string, string>(), withIds = new Map<string, string>();
 	let openText: { path: string; text: string } | undefined;
+	// The reviewer checks the same text but must not edit it: only an agent that corrects it is asked to.
+	const corrects = new Set<string>();
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	let lookups = 0;
+	const isLookup = (name: string) => /^(?:web_search|fetch_content|get_search_content)$/.test(name);
+	// Agents follow the reminder below only halfway: they save facts and look up the next thing.
+	pi.on("tool_call", async (event) => {
+		if (!isLookup(event.toolName) || !openText || !corrects.has(openText.path) || lookups < 2 * LOOKUPS) return undefined;
+		if ((await readFile(openText.path, "utf8").catch(() => undefined)) !== openText.text) return undefined;
+		return { block: true, reason: `[Feynman] ${lookups} lookups without a change to ${openText.path}. First correct the text with what you have: figures, fact IDs and claims that the sources do not support. Then this lookup works again.` };
+	});
 	pi.on("tool_result", async (event) => {
-		if (!/^(?:web_search|fetch_content|get_search_content)$/.test(event.toolName) || !openText) return undefined;
+		if (!isLookup(event.toolName) || !openText) return undefined;
 		const { path, text } = openText, now = await readFile(path, "utf8").catch(() => text);
-		if (now !== text) { openText = { path, text: now }; lookups = 0; return undefined; }
+		if (now !== text) { openText = { path, text: now }; lookups = 0; corrects.add(path); return undefined; }
+		if (!corrects.has(path)) return undefined;
 		return ++lookups % LOOKUPS ? undefined : { content: [...event.content, { type: "text" as const, text: `[Feynman] ${lookups} lookups in a row without a change to ${path}, which had open problems at the last check. What you have found is lost when this session is summarized. Before you open anything else, save the facts you have and correct the text with them, then go on with the rest.` }] };
 	});
 	pi.on("tool_result", async (event, ctx) => {
@@ -558,6 +568,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const working = at(ctx?.cwd, params.path).replace(/-draft\.md$/, "-cited.md");
 			openText = ok ? undefined : { path: working, text: working === at(ctx?.cwd, params.path) ? markdown : await readFile(working, "utf8").catch(() => markdown) };
 			lookups = 0;
+			// Only the verifier starts from the draft.
+			if (working !== at(ctx?.cwd, params.path)) corrects.add(working);
 			if (markdown.search(FACT_TAG) >= 0) withIds.set(at(ctx?.cwd, params.path), markdown);
 			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
@@ -607,7 +619,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				built.set(reportPath, report).set(evidencePath, evidence);
 			}
 			return reply({
-				ok, ...(!ok && /-draft\.md$/.test(params.path) ? { firstStep: `If you are the verifier: run \`cp ${params.path} ${params.path.replace(/-draft\.md$/, "-cited.md")}\` now, before you open any source. Correct that copy after every few claims, and check it instead of the draft.` } : {}), ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source, a few lines at a time. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
+				ok, ...(!ok && /-draft\.md$/.test(params.path) ? { firstStep: `If you are the verifier: run \`cp -n ${params.path} ${params.path.replace(/-draft\.md$/, "-cited.md")}\` now, before you open any source. Correct that copy after every few claims, and check it instead of the draft.` } : {}), ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source, a few lines at a time. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
