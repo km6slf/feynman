@@ -9,7 +9,7 @@ import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
-import { checkPeriod, statesDate } from "./periods.js";
+import { checkPeriod, leftOutExclusion, statesDate } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { figuresLeftOut } from "./unsaved-figures.js";
@@ -119,6 +119,8 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
 	const period = checkPeriod(claim, `${quote} ${columns.map(({ heading }) => heading).join(" ")}`, entry.text, at.start);
 	if (period.problem) return { problem: period.problem };
+	const exclusion = leftOutExclusion(claim, quote, entry.text, at.start);
+	if (exclusion) return { problem: `These figures stand under the subheading "${exclusion}". Say so in the claim, or save the row of the same name that gives the full amount.` };
 	const text = withoutTags(quote).replace(/\s+/g, " ").trim();
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;

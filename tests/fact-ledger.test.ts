@@ -10,7 +10,7 @@ import { logSearch, missingPassages, passages, searchedTerms } from "../extensio
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
-import { checkPeriod, statesDate } from "../extensions/research-tools/periods.js";
+import { checkPeriod, leftOutExclusion, statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -212,6 +212,16 @@ test("growth under a quarter's heading is not saved as growth for the year", () 
 	// Table rows show both periods, and amounts on a date belong to neither.
 	assert.equal(check("FY2026 net sales: $706,413 million, up 4.7%", "Net sales $189,263 $178,830 5.8% $706,413 $674,538 4.7%", mixed).problem, undefined);
 	assert.equal(check("FY2026 inventory: $58.9 billion, up 4.3%", "Inventory of $58.9 billion, an increase of $2.4 billion, or 4.3%", mixed).problem, undefined);
+});
+
+test("a figure from the part of a table that excludes something says so", () => {
+	const row = "Operating income\n\n$\n\n1,822", full = "Operating income\n\n$\n\n2,442";
+	const page = `The segment did well.\n\nIncluding Fuel\n\nNet sales\n\n93,015\n\n${full}\n\nExcluding Fuel (1)\n\nNet sales\n\n83,744\n\n${row}\n\n(1)${"We believe this information is useful to investors. ".repeat(4)}\n\nOperating income 5,103`;
+	const check = (claim: string, quote: string) => leftOutExclusion(claim, quote, page, page.indexOf(quote));
+	assert.equal(check("Sam's Club operating income: $1.822 billion", row), "Excluding Fuel");
+	assert.equal(check("Sam's Club operating income excluding fuel: $1.822 billion", row), undefined);
+	assert.equal(check("Sam's Club operating income: $2.442 billion", full), undefined);
+	assert.equal(check("International operating income: $5.103 billion", "Operating income 5,103"), undefined);
 });
 
 test("a publication date counts only when the document states it", () => {

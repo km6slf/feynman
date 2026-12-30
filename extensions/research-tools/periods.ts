@@ -46,6 +46,18 @@ export function checkPeriod(claim: string, quote: string, page: string, start: n
 	return PERIOD_OPEN.test(claim) ? {} : { note: `${named} Check whether the figure is for a quarter, and say so in the claim.` };
 }
 
+/** The "Excluding Fuel" subheading over the part of a table that a quote comes from, when the claim leaves it out. */
+export function leftOutExclusion(claim: string, quote: string, page: string, start: number): string | undefined {
+	if (/\b(?:exclud\w*|ex|without|adjusted|net of)\b/i.test(`${claim} ${quote}`)) return undefined;
+	for (const line of withoutTags(page.slice(Math.max(0, start - 2500), start)).split(/\n+/).reverse()) {
+		const text = line.replace(/[|*#_]/g, " ").replace(/\s+/g, " ").trim();
+		// A sentence ends the table, and "Including Fuel" starts its other part.
+		if (text.length > 120 || /^including\b/i.test(text)) return undefined;
+		if (/^excluding [a-z]/i.test(text) && text.length <= 80) return text.replace(/\s*\(\d+\)$/, "");
+	}
+	return undefined;
+}
+
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 /** Whether the start of a document states this date, so that a guessed publication date is not kept. */
