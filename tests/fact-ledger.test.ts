@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -848,4 +848,18 @@ test("a long page that was already shown is not shown again, but stays quotable 
 	const resumed = new SourceTexts();
 	captureSourceText(resumed, { toolName: "fetch_content", input: { url }, content: again!.content.map((part) => ({ type: "text", ...part })), details: { urls: [url], mode: "readable" } }, "/tmp");
 	assert.deepEqual(resumed.sources(), []);
+});
+
+test("growth that sped up or slowed must fit the rates of the years named", () => {
+	const text = "Comparable-sales growth decelerated at both companies (Costco +8% FY2026 vs +6% FY2025 reported [Fc80e02]; Walmart U.S. +4.3% FY2026 vs +4.8% FY2025 [F559669]); e-commerce keeps expanding.";
+	assert.deepEqual(wrongDirections(text), ['"decelerated" with +8% FY2026 vs +6% FY2025']);
+	assert.deepEqual(wrongDirections(text.replace("decelerated", "accelerated")), ['"accelerated" with +4.3% FY2026 vs +4.8% FY2025']);
+	assert.deepEqual(wrongDirections("Growth slowed from 4.8% in fiscal 2025 to 4.3% in fiscal 2026."), []);
+	assert.deepEqual(wrongDirections("Growth accelerated from 4.8% in fiscal 2025 to 4.3% in fiscal 2026.").length, 1);
+	assert.deepEqual(wrongDirections("Sales grew 4.7% in FY2026 vs 5.0% in FY2025."), []);
+	assert.deepEqual(wrongDirections("Costs slowed. Sales rose 8% in FY2026 vs 6% in FY2025."), []);
+	assert.deepEqual(speedWithoutRates(text), []);
+	assert.equal(speedWithoutRates("Walmart prints 4.2% and 4.4%. Comparable-sales growth decelerated at both companies; e-commerce keeps expanding (+21%, +20%).").length, 1);
+	assert.equal(speedWithoutRates("Sales growth slowed (+8.1% → +5.0%).").length, 0);
+	assert.equal(speedWithoutRates("Speculative decoding accelerated inference.").length, 0);
 });

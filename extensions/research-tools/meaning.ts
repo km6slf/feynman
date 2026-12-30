@@ -82,18 +82,48 @@ const UP = "accelerat(?:ed|es|ing)|ros(?:e)|ris(?:es|ing)|increas(?:ed|es|ing)|c
 const DOWN = "slow(?:ed|s|ing)|decelerat(?:ed|es|ing)|declin(?:ed|es|ing)|fell|fall(?:s|ing)|decreas(?:ed|es|ing)|slipp(?:ed|ing)|slips|dropp(?:ed|ing)|drops|shr(?:ank|inks|inking)|narrow(?:ed|s|ing)|ticked down|edged down";
 const PAIR = /([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)\s?(%|pp|[BMK]\b|billion|million)?\s*(?:→|->|⟶)\s*([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)/g;
 
+// "+8% FY2026 vs +6% FY2025", "4.3% in fiscal 2026, compared with 4.8% in fiscal 2025".
+const YEAR_OF_RATE = String.raw`([+−-]?\d+(?:\.\d+)?)\s?%[^%;()→]{0,25}?\b(?:FY\s?|fiscal (?:year )?|in )(?:20)?(\d\d)\b`;
+const RATES_BY_YEAR = new RegExp(`${YEAR_OF_RATE}[^%;()→]{0,25}?\\b(?:vs\\.?|versus|from|against|compared (?:with|to)|after|and|to)\\s[^%;()→\\d]{0,25}?${YEAR_OF_RATE}`, "gi");
+const SPEED = /\b(?:(accelerat(?:ed|es|ing)|sped up)|(decelerat(?:ed|es|ing)|slow(?:ed|s|ing)))\b/gi;
+
+/** "Growth decelerated (+8% FY2026 vs +6% FY2025)": the years say which rate came first. */
+function wrongSpeeds(text: string): string[] {
+	if (/^\s*\|/.test(text)) return [];
+	const words = [...text.matchAll(SPEED)], rate = (figure: string) => Number(figure.replace("−", "-"));
+	return [...text.matchAll(RATES_BY_YEAR)].flatMap((pair) => {
+		const word = words.filter((item) => item.index! < pair.index!).at(-1);
+		// A sentence or a new subject after the word starts something else.
+		if (!word || pair[2] === pair[4] || /[.!?]\s+[A-Z]/.test(text.slice(word.index!, pair.index!).replace(/\bU\.S\./g, "US"))) return [];
+		const change = (rate(pair[1]!) - rate(pair[3]!)) * (Number(pair[2]) > Number(pair[4]) ? 1 : -1);
+		return (word[1] && change < 0) || (word[2] && change > 0) ? [`"${word[0]}" with ${pair[0].trim()}`] : [];
+	});
+}
+
+/** "Comparable-sales growth decelerated at both companies": without its rates nobody can see that it is wrong. */
+export function speedWithoutRates(sentence: string): string[] {
+	if (/^\s*\|/.test(sentence)) return [];
+	const text = sentence.replace(TAGS, "").replace(/\bU\.S\./g, "US");
+	return [...text.matchAll(/\b(?:growth|sales|comps?|revenues?)\s(?:\w+\s){0,2}?(?:accelerat(?:ed|es)|decelerat(?:ed|es)|slowed|sped up)\b/gi)].flatMap((match) => {
+		const start = Math.max(...[";", ". "].map((mark) => text.lastIndexOf(mark, match.index))) + 1, rest = text.slice(match.index), end = /;(?![^(]*\))|\.\s/.exec(rest)?.index ?? rest.length;
+		const rates = text.slice(start, match.index + end).match(/\d\s?%/g)?.length ?? 0;
+		const needed = /\bboth\b/i.test(rest.slice(0, Math.min(end, match[0].length + 40))) ? 4 : 2;
+		return rates >= needed ? [] : [`"${match[0]}" is stated without the growth rate of each year${needed === 4 ? " for each side" : ""}. Add them, with their fact IDs, and correct the direction if they show another one`];
+	});
+}
+
 /** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
 export function wrongDirections(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
 	const value = (sign: string, digits: string) => Number(digits.replace(/,/g, "")) * (/[−-]/.test(sign) ? -1 : 1);
-	return [...text.matchAll(PAIR)].flatMap((pair) => {
+	return [...wrongSpeeds(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
 		const word = words.filter((item) => item.index! < pair.index!).at(-1);
 		if (!word || /^\s*\|/.test(text)) return [];
 		// Work that "accelerated" from 10 to 2 hours took less time. Only a rate rises with its speed.
 		if (/^(?:accel|decel|slow)/i.test(word[0]) && pair[3] !== "%") return [];
 		const change = value(pair[4]!, pair[5]!) - value(pair[1]!, pair[2]!);
 		return (word[1] && change < 0) || (word[2] && change > 0) ? [`"${word[0]}" with ${pair[0].trim()}`] : [];
-	});
+	})];
 }
 
 const SHARED = /(\d+(?:\.\d+)?)\s?% and (\d+(?:\.\d+)?)\s?% of (?:our |its |their |the |total |consolidated )*([a-z][a-z ]{2,30}?) and ([a-z][a-z ]{2,30}?)(?=\s+(?:in|for|during|respectively)\b|\s*(?:$|[,.;]))/i;
