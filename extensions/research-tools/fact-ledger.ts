@@ -14,7 +14,7 @@ import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf,
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
-import { type Column, columnsOf, guessedYear, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
+import { type Column, columnsOf, guessedYear, lostColumnsNote, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
@@ -164,7 +164,9 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	};
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
 	const measures = measuresOf(quote);
+	const lostColumns = lostColumnsNote(claim, quote, columns);
 	const notes = [
+		...(lostColumns ? [lostColumns] : []),
 		...(period.note ? [period.note] : []),
 		...(measures ? [`${measures.first}% is of ${measures.of} and ${measures.second}% is of ${measures.and}. Keep the two apart in the text.`] : []),
 		...(columns.length ? [`Columns in this table: ${showColumns(columns)}. Check that the claim gives each figure its own period and label.`] : []),

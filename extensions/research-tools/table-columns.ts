@@ -106,6 +106,13 @@ function lostItsColumns(text: string): boolean {
 	return first >= 0 && /\badjusted\b\W+(?:\w+\W+){0,2}adjusted\b/i.test(text.slice(0, first)) && /(?:[-(]?\d[\d.,]*\s?%\)?\s+){3}[-(]?\d[\d.,]*\s?%/.test(text);
 }
 
+/** Copies are easy to find and the original is not, unless the search names the kind of document. */
+const FIND_ORIGINAL = 'Open the original, where the columns are kept, save the fact from there and cite it. Search the web for "<company> <date of the release> press release Exhibit 99.1 sec.gov": listed companies in the United States file each earnings release there.';
+
+/** Told when the fact is saved, while the researcher still has the page at hand. */
+export const lostColumnsNote = (claim: string, quote: string, columns: Column[]): string | undefined =>
+	!columns.some(({ heading }) => heading) && lostItsColumns(withoutTags(quote).replace(/\\/g, "")) && /\b(?:adjusted|adj|unadjusted|reported)\b/i.test(claim) ? `This copy of the table lost its columns, so it does not show which figures are adjusted. ${FIND_ORIGINAL} Do that now: otherwise the report has to mark these labels as not confirmed.` : undefined;
+
 const YEAR_BEFORE = /\b(?:(?:prior|previous|preceding|last)[- ](?:fiscal[- ])?year|year[- ](?:earlier|ago|before))\b/i;
 
 /** "Prior-year 52-week: U.S. 7.2%" from a table whose columns were a quarter and its adjusted figures: the writer guessed what a column means. */
@@ -127,6 +134,6 @@ export function unconfirmedColumns(sentence: string, cited: { id: string; quote:
 		if (columns?.some(({ heading }) => heading) || !lostItsColumns(text)) return [];
 		const stated = [...text.matchAll(/\d[\d,]*(?:\.\d+)?(?=\s?%)/g)].map((match) => digits(match[0]));
 		const own = [...new Set(figures.filter((figure) => stated.includes(figure)))];
-		return own.length ? [`the quote of ${id} comes from a copy of a table that lost its columns, so it does not show whether ${own.join(", ")} is the adjusted or the reported figure. Open the company's own filing or release, where the columns are kept, save the fact from there and cite it. If that is impossible, write (column not confirmed)`] : [];
+		return own.length ? [`the quote of ${id} comes from a copy of a table that lost its columns, so it does not show whether ${own.join(", ")} is the adjusted or the reported figure. ${FIND_ORIGINAL} If you do not find it, keep every figure as it is and add (column not confirmed) after it. Do not replace exact figures with rounded ones from another document, and do not drop a year or a measure`] : [];
 	});
 }
