@@ -217,3 +217,9 @@ test("a dropped source that exists must come back, and an invented one may go", 
 	const otherCopy = (await checkCitations("## Sources\n1. Generative Verifiers: A Conference Version — https://live.example.org/p.pdf", "## Sources\n1. Reward Modeling as Next-Token Prediction — https://arxiv.org/abs/2408.15240")) as unknown as { droppedButReal: unknown[] };
 	assert.deepEqual(otherCopy.droppedButReal, []);
 });
+
+test("a dropped paper is not mistaken for a listed one with a similar title", () => {
+	const draft = "## Sources\n1. Xia et al., 2025 — A Survey of Test Time Scaling for Reasoning — https://arxiv.org/abs/2504.13828\n2. Kaplan et al. 2020 — Scaling Laws for Neural Language Models — https://arxiv.org/abs/2001.08361";
+	const report = "## Sources\n1. A Survey on Test-Time Scaling in Large Language Models: What, How, Where, and How Well? https://arxiv.org/abs/2503.24235\n2. Provable Scaling Laws for the Test-Time Compute of Large Language Models. https://proceedings.neurips.cc/p.pdf";
+	assert.equal(droppedSources(draft, report).length, 2);
+});

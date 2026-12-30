@@ -10,9 +10,9 @@ import { amount, type Calculation, confirmLabels, recalculate } from "./calculat
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, textOfLedger, wrongDirections } from "./meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
-import { droppedRealSources } from "./citation-check.js";
+import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
@@ -222,6 +222,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
 	const claimed = new Map([...facts].map(([id, fact]) => [id, quantities(fact.claim).filter((item) => !item.minor)] as const));
 	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!].flatMap((item) => [item, ...withScale([item], fact.scale)])] as const));
+	const listed = parseSourceEntries(markdown).map(({ text }) => text);
 	let fenced = false, section = "", header = "";
 	for (const [index, line] of withTags(markdown, facts).split("\n").entries()) {
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
@@ -241,7 +242,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				const { terms, notSearched } = searchesNamed(sentence);
 				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
-			for (const { names, ids } of foreignSubjects(sentence, facts, ledgerText)) wrongSubjects.push({ ...row, ids, names });
+			for (const { names, ids } of [...foreignSubjects(sentence, facts, ledgerText), ...foreignSources(sentence, facts, listed)]) wrongSubjects.push({ ...row, ids, names });
 			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
@@ -494,7 +495,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// A source that exists may not vanish between the draft and the report. An agent can ignore a hint, so nothing is written until it is back.
 			let lost: { entry: string; foundTitle: string }[] = [];
 			if (rendered) {
-				const draftPath = resolve(dirname(at(ctx?.cwd, params.path)), basename(params.output!).replace(/(?:\.md)?$/, "-draft.md")), times = lostHeld.get(draftPath) ?? 0;
+				// The checked text is <slug>-cited.md, whatever name the report gets.
+				const draftPath = at(ctx?.cwd, params.path).replace(/(?:-[a-z]+)?\.md$/, "-draft.md"), times = lostHeld.get(draftPath) ?? 0;
 				const draft = draftPath === at(ctx?.cwd, params.path) ? undefined : await readFile(draftPath, "utf8").catch(() => undefined);
 				if (draft && times < 3) lost = await droppedRealSources(draft, rendered.report);
 				lostHeld.set(draftPath, lost.length ? times + 1 : times);
@@ -524,7 +526,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
 					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Write the facts and the formula inside the label, with the figures as the facts state them: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats that formula, with + − × ÷ and brackets. Only for what these cannot express, write (our calculation, not repeated by code: <formula>).",
 					"swappedLabels: the sentence calls a figure adjusted that stands in a reported column, or the reverse. `columns` gives the heading of each figure in the source table. Correct the label here and wherever the figure is repeated.",
-					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is.",
+					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is. If the name is a source, the cited fact comes from another one: remove the name or cite a fact from that source.",
 					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, two measures under one name, or a fiscal year other than the one that the cited fact gives. Companies name their own fiscal years: use the name from the filing everywhere, also in the text around the figure. If the source does give the figure for the year you wrote, save a fact that says so and cite it. Correct the words, or describe each pair on its own.",
 					"exclusiveClaims: \"additionally discloses\", \"unlike\" or \"only X has\" also says that the other side does not have it. Search the other side's main source for each thing named. If it is there, say that both have it. Otherwise add (searched for \"term\") with the terms you searched for in that source.",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",

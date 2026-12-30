@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
@@ -655,4 +655,14 @@ test("amounts near a searched term are shown when no fact carries them", () => {
 	assert.match(figuresLeftOut(draft, [], pages, quantities).map(({ passage }) => passage).join("\n"), /^[^\n]*\$99\.6 billion[^\n]*eCommerce[^\n]*$/);
 	assert.deepEqual(figuresLeftOut(draft, quantities("$99.6 billion"), pages, quantities), []);
 	assert.deepEqual(figuresLeftOut("Sales rose.", [], pages, quantities), []);
+});
+
+test("a source named beside a fact from another source is reported", () => {
+	const facts = new Map([["F111111", { claim: "Oracle@N reaches 96.4%", quote: "Oracle@N reaches 96.4%", title: "Sampling Is Not Selecting", source: "https://sol.example.org/1" }], ["F222222", { claim: "Gains flatten", quote: "gains flatten", title: "Leal critique", source: "https://arxiv.org/abs/2612.02436" }]]);
+	const names = (text: string) => foreignSources(text, facts, ["- cooking-agi measuring.en.md — https://github.com/x/cooking-agi"]).flatMap((item) => item.names);
+	assert.deepEqual(names("Oracle@N is an upper bound (cooking-agi measuring [F111111]; Sampling Is Not Selecting [F111111])."), ["cooking-agi measuring"]);
+	assert.deepEqual(names("Gains flatten (Leal [F111111])."), ["Leal"]);
+	const pav = new Map([["F111111", { claim: "PAVs are 8% better", quote: "8% better", source: "https://arxiv.org/abs/2410.08146" }], ["F222222", { claim: "x", quote: "x", authors: ["Amrith Setlur"], source: "https://example.org/other" }]]);
+	assert.deepEqual(foreignSources("Verifiers help (Setlur et al. [F111111]).", pav, ["19. Setlur et al. Rewarding Progress. https://arxiv.org/abs/2410.08146"]), []);
+	assert.deepEqual(names("Gains flatten (Leal [F222222]; Nature 2025 [F111111]; release figure [F111111]; unknown name [F111111])."), []);
 });

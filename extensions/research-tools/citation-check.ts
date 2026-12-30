@@ -147,10 +147,10 @@ export const droppedSources = (baseline: string, current: string): string[] => d
 function droppedEntries(baseline: string, current: string): SourceEntry[] {
 	const titleWords = (text: string) => new Set(words(text.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^arxiv$/.test(word)));
 	const keys = (entry: SourceEntry) => [entry.arxivId, entry.doi?.toLowerCase(), ...entry.urls.map(sourceKey)].filter(Boolean);
-	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text }) => titleWords(text));
+	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text, arxivId }) => ({ words: titleWords(text), arxivId }));
 	return parseSourceEntries(baseline).filter((entry) => {
 		const wanted = [...titleWords(entry.text)];
-		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => wanted.filter((word) => other.has(word)).length >= wanted.length * 0.6));
+		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => !(entry.arxivId && other.arxivId) && wanted.filter((word) => other.words.has(word)).length >= wanted.length * (entry.arxivId ? 0.85 : 0.6)));
 	});
 }
 
@@ -202,6 +202,7 @@ export async function droppedRealSources(baseline: string | undefined, current: 
 	const lost = baseline === undefined ? [] : droppedEntries(baseline, current), entries = parseSourceEntries(current);
 	return lost.length ? (await realAmongDropped(lost)).filter(({ foundTitle }) => {
 		// Another copy of the same paper is listed: versions often keep the part before the colon and change the rest.
+		if (entries.some(({ text }) => hasFullTitle(text, foundTitle))) return false;
 		const name = foundTitle.split(":")[0]!;
 		return !(foundTitle.includes(":") && words(name).length >= 2 && entries.some(({ text }) => hasFullTitle(text, name)));
 	}) : [];

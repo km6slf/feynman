@@ -1,7 +1,7 @@
 import type { Column } from "./table-columns.js";
 
 /** Checks of what a sentence says about its figures, for mistakes that follow a fixed pattern. */
-type Cited = { claim: string; quote: string; title?: string; context?: string; source: string; columns?: Column[] };
+type Cited = { claim: string; quote: string; authors?: string[]; title?: string; context?: string; source: string; columns?: Column[] };
 
 const TAGS = /\[[^\]]*\bF[0-9a-f]{6}[^\]]*\]/g;
 const plain = (text: string) => text.toLowerCase().replace(/[’`]/g, "'").replace(/[*_]/g, "");
@@ -33,6 +33,26 @@ export function foreignSubjects(sentence: string, facts: Map<string, Cited>, led
 		const known = plain(ids.map((id) => { const fact = facts.get(id)!; return [fact.claim, fact.quote, fact.title, fact.context, fact.source, ...(fact.columns ?? []).map(({ heading }) => heading)].join(" "); }).join(" "));
 		const names = [...new Set(subjectsIn(passage))].filter((name) => ledgerText.includes(plain(name)) && !known.includes(plain(name)));
 		return names.length ? [{ names, ids }] : [];
+	});
+}
+
+/**
+ * "(cooking-agi measuring [F1]; Sampling Is Not Selecting [F1])": a label in brackets names one source and the
+ * fact behind it comes from another. Only labels that belong to another source of the report count.
+ */
+export function foreignSources(sentence: string, facts: Map<string, Cited>, listed: string[]): { names: string[]; ids: string[] }[] {
+	const about = (fact: Cited) => plain([fact.source, fact.title, ...(fact.authors ?? [])].join(" "));
+	return [...sentence.matchAll(/[(;]\s*([A-Za-z][^()[\];:|]{2,60}?)\s*\[(F[0-9a-f]{6}(?:\s*[,;]\s*F[0-9a-f]{6})*)\]/g)].flatMap((match) => {
+		const ids = match[2]!.split(/\s*[,;]\s*/).filter((id) => facts.has(id)), first = /[A-Za-z][\w'’-]{3,}/.exec(match[1]!)?.[0];
+		// "(Nature 2025 [F1])" names a place of publication and "(release figure [F1])" a kind of document.
+		if (!ids.length || !first || /^(?:[A-Z]{3,}|[A-Z][a-z]+)\s+(?:19|20)\d\d$/.test(match[1]!.trim()) || /^(?:release|report|figure|quote|page|table|annual|quarter|filing|official|company|same|this|that|from|both|with|also)/i.test(first)) return [];
+		const name = plain(first), sources = new Set(ids.map((id) => facts.get(id)!.source));
+		// A listed entry for the same paper, under any copy of it, carries the names of its authors.
+		const titles = ids.map((id) => plain(facts.get(id)!.title ?? "").split(":")[0]!).filter((title) => title.length > 12), addresses = [...sources].map((source) => /\d{4}\.\d{4,5}/.exec(source)?.[0] ?? plain(source));
+		if (listed.map(plain).some((text) => text.includes(name) && [...titles, ...addresses].some((part) => text.includes(part)))) return [];
+		const own = [...facts.values()].filter(({ source }) => sources.has(source)).map((fact) => `${about(fact)} ${plain(`${fact.claim} ${fact.quote} ${fact.context ?? ""}`)}`).join(" ");
+		const others = [...[...facts.values()].filter(({ source }) => !sources.has(source)).map(about), ...listed.map(plain)];
+		return !own.includes(name) && others.some((text) => text.includes(name)) ? [{ names: [match[1]!.trim()], ids }] : [];
 	});
 }
 
