@@ -8,11 +8,11 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, weakReasons, leftOutScope, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
-import { columnsOf } from "../extensions/research-tools/table-columns.js";
+import { columnsOf, unconfirmedColumns } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
 const page = (url: string, text: string, extra: Record<string, unknown> = {}) => ({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }], details: { urls: [url], successful: 1, title: "A page", mode: "readable", ...extra } });
@@ -812,4 +812,13 @@ test("web pages are opened as text, not as raw code", () => {
 	assert.equal(mode({ mode: "raw", url: "https://example.com/facts.json" }), "raw");
 	assert.equal(mode({ mode: "raw", urls: ["https://example.com/a.html", "https://example.com/facts.json"] }), "raw");
 	assert.equal(mode({ url: "https://example.com/a.html" }), undefined);
+});
+
+test("labels of a table that lost its columns are not guessed", () => {
+	const flat = { id: "Fee9cdc", quote: "were as follows: 16 Weeks 16 Weeks 52 Weeks 52 Weeks Adjusted\\* Adjusted\\* U.S. 10.7% 7.2% 8.2% 6.6% Total Company 9.4% 6.7% 8.4% 6.6%" };
+	assert.equal(unconfirmedColumns("Total 8.4% adj. / 6.6% rep. [Fee9cdc].", [flat]).length, 1);
+	assert.deepEqual(unconfirmedColumns("Total 8.4% adj. / 6.6% rep. (column not confirmed) [Fee9cdc].", [flat]), []);
+	assert.deepEqual(unconfirmedColumns("Total comparable sales rose 8.4% [Fee9cdc].", [flat]), []);
+	assert.deepEqual(unconfirmedColumns("Total 8.4% reported, 6.6% adjusted [Fee9cdc, F000001].", [flat, { id: "F000001", quote: "Total Company 8.4% 6.6%", columns: [{ figure: "8.4%", heading: "52 Weeks" }, { figure: "6.6%", heading: "52 Weeks Adjusted" }] }]), []);
+	assert.equal(isExclusive("Both disclose competition; Acme adds currency risk; Bolt adds tariffs."), true);
 });
