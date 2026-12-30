@@ -191,6 +191,27 @@ export function mixedBases(sentence: string, facts: Map<string, Cited & { claim:
 	});
 }
 
+const AMOUNT_PAIR = /[$€£](\d[\d,]*(?:\.\d+)?)\s?(?:[BM]\b|billion|million)?\s*(?:vs\.?|versus|against|compared (?:with|to))\s*[$€£](\d[\d,]*(?:\.\d+)?)\s?(?:[BM]\b|billion|million)?\s+(?:in\s+)?(?:(net sales)|((?:total )?revenues?))\b/gi;
+
+/** "$713.2B vs $297.2B net sales" when the fact behind the first amount states revenue: one label for two measures. */
+export function mixedAmounts(sentence: string, facts: Map<string, Cited & { claim: string }>): string[] {
+	const cited = [...sentence.matchAll(/F[0-9a-f]{6}/g)].flatMap(([id]) => facts.get(id) ?? []);
+	return [...sentence.matchAll(AMOUNT_PAIR)].flatMap((pair) => [pair[1]!, pair[2]!].flatMap((amount) => {
+		const own = cited.filter(({ claim }) => new RegExp(`(?<![\\d.,])${amount.replace(".", "\\.")}(?![\\d]|[.,]\\d)`).test(claim)).map(({ claim }) => claim);
+		const other = pair[3] ? /\brevenues?\b/i : /\bsales\b/i, same = pair[3] ? /\bsales\b/i : /\brevenues?\b/i;
+		return own.length && own.every((claim) => other.test(claim) && !same.test(claim)) ? [`${amount} is ${pair[3] ? "total revenue" : "net sales"} in the cited fact, not ${(pair[3] ?? pair[4])!.toLowerCase()}. Compare the same measure on both sides`] : [];
+	}));
+}
+
+/** "Operating margin: 11,685 ÷ 303,154 = 0.0385" leaves the reader to convert the result. */
+export function bareFractions(sentence: string): string[] {
+	if (!/\b(?:margins?|share|growth|grew|rates?|percent(?:age)?)\b/i.test(sentence)) return [];
+	return [...new Set([...sentence.matchAll(/=\s*(0\.\d{2,5})(?!\d|\s?%)/g)].map((match) => match[1]!))].flatMap((fraction) => {
+		const shown = [1, 2].map((places) => (Number(fraction) * 100).toFixed(places));
+		return shown.some((percent) => new RegExp(`(?<![\\d.])${percent.replace(".", "\\.")}\\d?\\s?%`).test(sentence)) ? [] : [`${fraction} is hard to read. Write the result as ${shown[1]}%, before the formula`];
+	});
+}
+
 const TELLS = "(?:discloses?|reports?|quantif(?:y|ies)|highlights?|notes?|describes?|details?|emphasi[sz]es?|stresses|identif(?:y|ies)|breaks? out|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|adds?|has|have)";
 const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b`, "u");
 

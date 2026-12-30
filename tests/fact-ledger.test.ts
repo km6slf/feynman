@@ -313,6 +313,17 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
 });
 
+test("one label for two measures and results left as fractions are reported", () => {
+	const fact = (id: string, claim: string) => [id, { id, claim, quote: claim, source: PAPER, title: "Results", kind: "company statement", scale: "m" } as Fact] as const;
+	const facts = new Map([fact("Faaaaa1", "FY2026 Nut revenue was $713.2 billion."), fact("Faaaaa2", "FY2026 Bolt net sales were $297.2 billion."), fact("Faaaaa3", "FY2026: net sales $706,413; total revenue $713,163; operating income $29,825.")]);
+	const conflicts = (text: string) => { const { problems } = checkDraft(text, facts, new Set()); return [...problems.wrongMeanings.flatMap((item) => item.conflicts ?? []), ...problems.wrongCalculations, ...problems.calculationsNotReproduced]; };
+	assert.match(String(conflicts("Nut is larger ($713.2B vs $297.2B net sales [Faaaaa1, Faaaaa2]).")[0]), /713\.2 is total revenue in the cited fact/);
+	assert.deepEqual(conflicts("Nut is larger ($713.2B total revenue vs $297.2B net sales [Faaaaa1, Faaaaa2])."), []);
+	assert.match(String(conflicts("Operating margin (our calculation from [Faaaaa3]: 29,825 ÷ 713,163 = 0.0418).")[0]), /Write the result as 4\.18%/);
+	assert.deepEqual(conflicts("The operating margin was 4.18% (our calculation from [Faaaaa3]: 29,825 ÷ 713,163)."), []);
+	assert.deepEqual(conflicts("The operating margin was 4.18% (our calculation from [Faaaaa3]: 29,825 ÷ 713,163 = 0.0418)."), []);
+});
+
 test("the number in a web address is not a figure, with or without https", () => {
 	for (const text of ["See ojs.aaai.org/index.php/ICAPS/article/view/42891 [F1a2b3c].", "See https://example.org/view/42891."]) assert.deepEqual(quantities(text), [], text);
 	assert.equal(quantities("It rose 5.2% and/or 7 units.").length, 2);
