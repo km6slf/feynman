@@ -435,6 +435,7 @@ export async function removeInventedAddresses(cwd: string, sources: string[], re
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const shownLeftOut = new Set<string>();
 	const lostHeld = new Map<string, number>();
+	const lastChecked = new Map<string, string>();
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
@@ -502,6 +503,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const { facts, damaged } = parseLedger(await readLedger(at(ctx?.cwd, params.ledger)));
 			const check = checkDraft(markdown, facts);
 			const ok = check.blocking === 0;
+			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
+			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
+			lastChecked.set(at(ctx?.cwd, params.path), markdown);
 			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
 			// With a copy as path, the text with fact IDs would still be lost: these two names belong to it.
@@ -547,7 +551,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				built.set(reportPath, report).set(evidencePath, evidence);
 			}
 			return reply({
-				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
+				ok, ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source: ${/-draft\.md$/.test(params.path) ? `if you are the verifier, copy it to ${params.path.replace(/-draft\.md$/, "-cited.md")}, edit that file, and check that file from now on` : "edit the lines listed below, a few at a time"}. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
