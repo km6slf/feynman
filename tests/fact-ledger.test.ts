@@ -307,6 +307,11 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
 });
 
+test("the number in a web address is not a figure, with or without https", () => {
+	for (const text of ["See ojs.aaai.org/index.php/ICAPS/article/view/42891 [F1a2b3c].", "See https://example.org/view/42891."]) assert.deepEqual(quantities(text), [], text);
+	assert.equal(quantities("It rose 5.2% and/or 7 units.").length, 2);
+});
+
 test("the address decides the source type where it can, and FY2025 in a title matches 2025", () => {
 	assert.equal(sourceKind("https://www.sec.gov/Archives/edgar/data/1/a.htm", "peer-reviewed"), "official filing");
 	assert.equal(sourceKind("https://arxiv.org/abs/2401.00001", "peer-reviewed"), "arXiv copy, peer review not checked");
