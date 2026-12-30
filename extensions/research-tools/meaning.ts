@@ -144,6 +144,8 @@ export function wrongDirections(sentence: string): string[] {
 	return [...wrongSpeeds(text), ...wrongLeads(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
 		const word = words.filter((item) => item.index! < pair.index!).at(-1);
 		if (!word || /^\s*\|/.test(text)) return [];
+		// "Grew 16% in Q4 FY25 → 24%": the first number belongs to the name of the period.
+		if (/(?:\bFY|\bQ|\bfiscal(?: year)?)\s?$/i.test(text.slice(0, pair.index + pair[0].search(/\d/)))) return [];
 		// Work that "accelerated" from 10 to 2 hours took less time. Only a rate rises with its speed.
 		if (/^(?:accel|decel|slow)/i.test(word[0]) && pair[3] !== "%") return [];
 		const change = value(pair[4]!, pair[5]!) - value(pair[1]!, pair[2]!);

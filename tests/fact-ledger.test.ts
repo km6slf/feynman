@@ -259,6 +259,9 @@ test("a draft uses the fiscal years that its facts name", () => {
 	assert.deepEqual(wrongYears("Total revenue was $713.163B in fiscal year 2026, against $680.985B in FY2025 [F1a2b3c].", [revenue]), []);
 	const fees = "Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024, respectively.";
 	assert.deepEqual(wrongYears("Membership fee revenue: $3.8B (FY25) to $4.4B (FY26) [F1a2b3c].", [fees]), []);
+	assert.deepEqual(wrongYears("Net sales: $269.9B (FY2025) [F1a2b3c].", ["FY2026: net sales increased 10.1% to $297.2B from $269.9B."]), []);
+	assert.deepEqual(wrongDirections("Online sales grew 16% in Q4 FY25 → 24% in Q4 FY26."), []);
+	assert.equal(wrongDirections("Online sales grew (25% → 24%).").length, 1);
 	const statement = "FY2026 statements of income: net sales $297,247 FY. Prior year: net sales $269,912 FY; membership fees $5,323 FY.";
 	assert.deepEqual(wrongYears("FY2025 membership fees were $5.323B and net sales $269.912B [F1a2b3c].", [statement]), []);
 	assert.deepEqual(wrongYears("FY2025 net sales were $297.247B [F1a2b3c].", [statement]), ["FY2025, but the cited fact says FY2026"]);
