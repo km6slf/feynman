@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -267,6 +267,8 @@ test("a draft uses the fiscal years that its facts name", () => {
 	assert.deepEqual(wrongDirections("Online sales grew 16% in Q4 FY25 → 24% in Q4 FY26."), []);
 	assert.deepEqual(wrongDirections("Both grew revenue: Bolt +8.1% → +10.1%; Nut +5.1% → +4.7%."), []);
 	assert.equal(wrongDirections("Growth accelerated (+5.1% → +4.7%).").length, 1);
+	const labels = ["(release basis, Q4, ex-fuel, 52/53-wk)", "(Q4, 13 weeks)", "(52 weeks, ex fuel)", "(Q4: 9.4%; 52 weeks: 8.4%)", "(52 weeks ended Jan 30, 2026, Q4 reported Feb 19, 2026)"];
+	assert.deepEqual(labels.map((label) => quarterOfAYear(`Nut ${label}: stores 4.6%.`).length), [1, 0, 0, 0, 0]);
 	const sized = (size: string) => wrongDirections(`Bolt earns fee income ($5,323M → $5,907M [F1a2b3c]); Nut's line is ${size} and bundled ($6,447M → $6,750M [F1a2b3d]).`);
 	assert.deepEqual([sized("smaller"), sized("larger")], [['"smaller" with $6,750M against $5,907M'], []]);
 	assert.equal(wrongDirections("Online sales grew (25% → 24%).").length, 1);

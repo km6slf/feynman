@@ -152,6 +152,12 @@ function wrongSizes(sentence: string): string[] {
 	});
 }
 
+/** "(release basis, Q4, ex-fuel, 52/53-wk)": a quarter has 12 to 17 weeks, so one of the two labels is wrong. */
+export function quarterOfAYear(sentence: string): string[] {
+	return [...sentence.matchAll(/\(([^()]*)\)/g)].map((match) => match[1]!).filter((label) => /\b(?:Q[1-4]|(?:first|second|third|fourth)[- ]quarter)\b/i.test(label) && /\b5[23](?:\s?\/\s?5[23])?[- ]?w(?:ee)?ks?\b/i.test(label) && !/\d\s?%|\b(?:ended|reported|filed|released|vs)\b|;|\band\b|\b1[2-7][- ]?w(?:ee)?ks?\b/i.test(label))
+		.map((label) => `"${label.trim()}" calls figures quarterly and yearly at once: 52 or 53 weeks are a full year. Look at the cited fact and keep the right label, also where the text repeats it`);
+}
+
 /** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
 export function wrongDirections(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
