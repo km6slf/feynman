@@ -259,6 +259,7 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 	const details = recordValue(event.details);
 	const { input } = event;
 	if (event.toolName === "fetch_content") {
+		if (text.startsWith(REPEAT_MARK)) return;
 		const urls = arrayValue(details.urls);
 		// A quote may come from any part of a fetched page, not only from the part that was shown.
 		if (!input.prompt && /^(?:readable|raw)$/.test(String(details.mode ?? input.mode ?? "readable"))) for (const page of storedPages(stringValue(details.responseId), cacheDir)) texts.add({ source: page.url, title: page.title, readAs: "page", text: page.content });
@@ -297,6 +298,19 @@ export function captureSourceText(texts: SourceTexts, event: ToolResult, cwd: st
 }
 
 const READS_BEFORE_REMINDER = 6;
+const LONG_PAGE = 10_000;
+const REPEAT_MARK = "[Feynman: you have already opened this page";
+
+/** What to show instead of the beginning of a long page that this session has already shown. */
+function repeatNote(event: ToolResult, opened: Set<string>): string | undefined {
+	const details = recordValue(event.details), urls = arrayValue(details.urls);
+	if (event.toolName !== "fetch_content" || event.isError || details.error || event.input.prompt || urls.length !== 1) return undefined;
+	const shown = event.content.reduce((sum, part) => sum + (part.text?.length ?? 0), 0), id = stringValue(details.responseId);
+	if (shown < LONG_PAGE || !id) return undefined;
+	const key = `${String(details.mode ?? event.input.mode ?? "readable")} ${sourceKey(String(urls[0]))}`;
+	if (!opened.has(key)) { opened.add(key); return undefined; }
+	return `${REPEAT_MARK} in this session, so its beginning is not repeated.] The full text (${String(details.totalChars ?? "all")} characters) is stored. Search it with get_search_content({ responseId: "${id}", urlIndex: 0, findText: "<words or a figure from the page>" }), or read on from a position with offset. What you saved from it is in the fact ledger. If you were about to check a claim that a saved fact already states, use that fact and go on with your output file.`;
+}
 
 export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	const texts = new SourceTexts();
@@ -319,15 +333,18 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	});
 	// Long pages push earlier ones out of the model's context, so findings that wait are read twice.
 	let unsaved = 0;
+	const opened = new Set<string>();
 	pi.on("tool_result", (event, ctx) => {
 		if (!event.isError) logSearch(event as unknown as ToolResult);
 		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult);
-		const content = extra ? [...event.content, { type: "text" as const, text: extra }] : event.content;
-		captureSourceText(texts, { ...event, content } as unknown as ToolResult, ctx.cwd);
+		const complete = extra ? [...event.content, { type: "text" as const, text: extra }] : event.content;
+		captureSourceText(texts, { ...event, content: complete } as unknown as ToolResult, ctx.cwd);
+		const note = repeatNote(event as unknown as ToolResult, opened);
+		const content = note ? [{ type: "text" as const, text: note }] : complete;
 		if (event.toolName === "feynman_fact_save") unsaved = 0;
 		if (event.isError || !/^(?:fetch_content|get_search_content)$/.test(event.toolName)) return undefined;
 		unsaved += 1;
-		if (unsaved < READS_BEFORE_REMINDER || unsaved % 2 || !pi.getActiveTools().includes("feynman_fact_save")) return extra ? { content } : undefined;
+		if (unsaved < READS_BEFORE_REMINDER || unsaved % 2 || !pi.getActiveTools().includes("feynman_fact_save")) return extra || note ? { content } : undefined;
 		return { content: [...content, { type: "text" as const, text: `[Reminder from Feynman, not part of the page] You have read ${unsaved} pages since you last saved a fact. Save what you found now with feynman_fact_save, before you open another page.` }] };
 	});
 	return texts;

@@ -826,3 +826,26 @@ test("labels of a table that lost its columns are not guessed", () => {
 	assert.deepEqual(unconfirmedColumns("Total 8.4% reported, 6.6% adjusted [Fee9cdc, F000001].", [flat, { id: "F000001", quote: "Total Company 8.4% 6.6%", columns: [{ figure: "8.4%", heading: "52 Weeks" }, { figure: "6.6%", heading: "52 Weeks Adjusted" }] }]), []);
 	assert.equal(isExclusive("Both disclose competition; Acme adds currency risk; Bolt adds tariffs."), true);
 });
+
+test("a long page that was already shown is not shown again, but stays quotable and searchable", () => {
+	const handlers = new Map<string, (event: unknown, ctx: unknown) => { content: { text: string }[] } | undefined>();
+	const texts = registerSourceCapture({ on: (name: string, handler: never) => { handlers.set(name, handler); }, getActiveTools: () => [] } as never);
+	const url = "https://example.com/report-2026.htm", page = `Operating income was 29,825 million. ${"Other text of the filing. ".repeat(600)}`;
+	const open = (address: string, text: string, input = {}, details = {}) => handlers.get("tool_result")!({ toolName: "fetch_content", input: { url: address, ...input }, content: [{ type: "text", text }], details: { urls: [address], responseId: "id2", successful: 1, totalChars: 378793, mode: "readable", ...details } }, { cwd: "/tmp" });
+	assert.equal(open(url, page), undefined);
+	const again = open(`${url}?utm_source=x`, page);
+	assert.equal(again?.content.length, 1);
+	assert.match(again!.content[0]!.text, /already opened.*responseId: "id2"/s);
+	assert.doesNotMatch(again!.content[0]!.text, /29,825/);
+	assert.equal(texts.containing("Operating income was 29,825 million").length, 1);
+	// A short page, another page, another way of reading it, and a question about it are shown.
+	assert.equal(open("https://example.com/short", "Short page."), undefined);
+	assert.equal(open("https://example.com/short", "Short page."), undefined);
+	assert.equal(open("https://example.com/other", page), undefined);
+	assert.equal(open(url, page, {}, { mode: "raw" }), undefined);
+	assert.equal(open(url, page, { prompt: "What is the income?" }), undefined);
+	// The note itself is no source when a session is resumed.
+	const resumed = new SourceTexts();
+	captureSourceText(resumed, { toolName: "fetch_content", input: { url }, content: again!.content.map((part) => ({ type: "text", ...part })), details: { urls: [url], mode: "readable" } }, "/tmp");
+	assert.deepEqual(resumed.sources(), []);
+});
