@@ -83,10 +83,17 @@ const missingFrom = (stated: Quantity[], known: Quantity[]): string[] => [...new
 const isFileName = (title: string | undefined): boolean =>
 	!title || /^(?:document|untitled|index)$/i.test(title.trim()) || /\d/.test(title) && (title.match(/(?<![\p{L}\p{N}])\p{L}{3,}(?![\p{L}\p{N}])/gu) ?? []).length < 3;
 
+/** The source type that the address proves, in place of the agent's guess: a 10-K saved as "peer-reviewed" misleads a reader. */
+export function sourceKind(source: string, given?: string): string | undefined {
+	if (/^https?:\/\/(?:[\w-]+\.)*sec\.gov\//i.test(source)) return "official filing";
+	if (/^https?:\/\/(?:[\w-]+\.)*arxiv\.org\//i.test(source) && (!given || /peer/i.test(given))) return "arXiv copy, peer review not checked";
+	return given;
+}
+
 /** Whether a title describes the document: most of its words stand at the start of the text. "(Exhibit 99.1)" or "Form 10-K for" may be added. */
 function namesDocument(title: string, text: string): boolean {
 	const words = (part: string) => comparable(part.replace(/[^\p{L}\p{N}]+/gu, " ")).value;
-	const start = words(text.slice(0, 12_000)), parts = [...new Set(title.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2).map(words))];
+	const start = words(text.slice(0, 12_000)), parts = [...new Set(title.replace(/\b(?:FY\s?|fiscal (?:year )?)(?=20\d\d\b)/gi, "").split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2).map(words))];
 	return parts.length > 2 && parts.filter((word) => start.includes(word)).length >= 0.8 * parts.length;
 }
 
@@ -139,10 +146,11 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	// The agent's title counts only when the source itself contains it.
 	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!) || namesDocument(input.title!, text.text)) ? input.title.trim() : official?.title;
 	const published = official?.published ?? (input.published && (opened.some((text) => statesDate(text.text, input.published!)) || sourceKey(source).startsWith(`arxiv:${input.published.slice(2, 4)}`)) ? input.published : undefined);
+	const kind = sourceKind(cited, input.kind);
 	const fact: Fact = {
 		id: factId({ claim, quote: text, source: cited }), claim, quote: text, source: cited,
 		...(title ? { title } : {}), ...(official?.authors?.length ? { authors: official.authors.slice(0, 3) } : {}),
-		...(published ? { published } : {}), ...(input.kind ? { kind: input.kind } : {}),
+		...(published ? { published } : {}), ...(kind ? { kind } : {}),
 		...(scale ? { scale } : {}), ...(columns.length ? { columns } : {}),
 		read_as: /arxiv\.org\/abs\//i.test(entry.source) && entry.readAs === "page" ? "abstract page" : entry.readAs,
 		context: withoutTags(entry.text.slice(Math.max(0, at.start - CONTEXT), at.end + CONTEXT)).replace(/\s+/g, " ").trim(),
@@ -320,7 +328,7 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 	const worked = checkDraft(markdown, facts).recalculated.flatMap(({ line, calculations }) => [...new Map(calculations!.map((item) => [item.figure, item])).values()].filter((item) => item.status === "matches" || confirmed.worked.has(item.figure) || !saved.some((known) => known.text.replace(/\s+/g, " ").replace(/^\D+/, "") === item.figure.replace(/^\D+/, ""))).map((item) => `| ${item.figure} | ${item.status === "matches" ? cell(item.working!) : confirmed.worked.has(item.figure) ? cell(confirmed.worked.get(item.figure)!) : "not reproduced from the cited facts"} | ${line} |`));
 	const evidence = ["# Evidence", "", "Each quote below was matched by code against text fetched from the source. The match shows that the source contains these words, not that the claim interprets them correctly.",
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
-			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}"${fact.columns?.length ? ` (columns: ${cell(showColumns(fact.columns))})` : ""} | ${fact.read_as} | ${cell(fact.kind ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
+			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}"${fact.columns?.length ? ` (columns: ${cell(showColumns(fact.columns))})` : ""} | ${fact.read_as} | ${cell(sourceKind(fact.source, fact.kind) ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
 		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of saved facts.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
 	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }

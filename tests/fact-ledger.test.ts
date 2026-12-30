@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
-import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences } from "../extensions/research-tools/fact-ledger.js";
+import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
@@ -305,6 +305,16 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Total revenue grew 5.0% [Faaaaa2]."), 1);
 	assert.equal(flagged("Membership fee revenue grew 5.0% [Faaaaa2]."), 0);
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
+});
+
+test("the address decides the source type where it can, and FY2025 in a title matches 2025", () => {
+	assert.equal(sourceKind("https://www.sec.gov/Archives/edgar/data/1/a.htm", "peer-reviewed"), "official filing");
+	assert.equal(sourceKind("https://arxiv.org/abs/2401.00001", "peer-reviewed"), "arXiv copy, peer review not checked");
+	assert.equal(sourceKind("https://arxiv.org/abs/2401.00001", "preprint"), "preprint");
+	assert.equal(sourceKind("https://example.org/a", "news"), "news");
+	const source = "https://example.org/bolt-20250831.htm", quote = "Net sales increased 8% to $269,912 in the year.";
+	const texts = opened(page(source, `Form 10-K. Bolt Wholesale Corporation. For the fiscal year ended August 31, 2025. ${quote}`, { title: "bolt-20250831" }));
+	assert.equal(fact(checkFact(texts, { claim: "Net sales increased 8%.", quote, source, title: "Bolt Form 10-K FY2025" })).title, "Bolt Form 10-K FY2025");
 });
 
 test("a claim that only one side has something needs a search in the other side's source", () => {
