@@ -7,7 +7,7 @@ const TAGS = /\[[^\]]*\bF[0-9a-f]{6}[^\]]*\]/g;
 const plain = (text: string) => text.toLowerCase().replace(/[’`]/g, "'").replace(/[*_]/g, "");
 const NAME = /\b[A-Z][\w&'’-]*(?:\s+(?:[A-Z][\w&'’-]*|U\.S\.))+/g;
 /** Capitalised words that name a period or a document, not a subject. */
-const NOT_A_SUBJECT = /^(?:Q[1-4]|FY\s?\d*|Annual|Report|Release|Form|Item|Section|Table|Figure|Appendix|Fiscal|Year|Quarter|January|February|March|April|May|June|July|August|September|October|November|December|The|In|Both|For|At|On|And|Its|This|These|Total|Net|Operating|Sales|Income|Revenue)$/i;
+const NOT_A_SUBJECT = /^(?:Q[1-4]|FY\s?\d*|Annual|Report|Release|Form|Item|Section|Table|Figure|Appendix|Fiscal|Year|Quarter|January|February|March|April|May|June|July|August|September|October|November|December|The|In|Both|For|At|On|And|Its|This|These|Total|Net|Operating|Sales|Income|Revenue|Excluding|Including|Adjusted|Reported|FX)$/i;
 
 function subjectsIn(text: string): string[] {
 	return (text.replace(TAGS, " ").match(NAME) ?? []).flatMap((name) => {
@@ -33,6 +33,25 @@ export function foreignSubjects(sentence: string, facts: Map<string, Cited>, led
 		const known = plain(ids.map((id) => { const fact = facts.get(id)!; return [fact.claim, fact.quote, fact.title, fact.context, fact.source, ...(fact.columns ?? []).map(({ heading }) => heading)].join(" "); }).join(" "));
 		const names = [...new Set(subjectsIn(passage))].filter((name) => ledgerText.includes(plain(name)) && !known.includes(plain(name)));
 		return names.length ? [{ names, ids }] : [];
+	});
+}
+
+const SCOPE = /\b(?:our|its|their|the company's)\s+(international|foreign|overseas|domestic|u\.s\.|canadian|european|asian|chinese|mexican)\s+(?:markets?|operations|segments?|business(?:es)?|stores|clubs|warehouses|subsidiaries)\b/g;
+const SAME_SCOPE: Record<string, RegExp> = { international: /\b(?:international|intl|foreign|overseas|abroad|outside)/i, "u.s.": /\bU\.?S\b|\bdomestic|\bAmerica|United States/i, canadian: /\bcanad/i, chinese: /\bchin/i, mexican: /\bmexic/i, european: /\beurop/i, asian: /\basia/i };
+SAME_SCOPE.foreign = SAME_SCOPE.overseas = SAME_SCOPE.international!;
+SAME_SCOPE.domestic = SAME_SCOPE["u.s."]!;
+
+/** "Bolt's online sales grew by $6.3 billion", from a quote about "our international markets": a part is reported as the whole. */
+export function leftOutScope(sentence: string, facts: Map<string, Cited>): string[] {
+	const text = sentence.replace(TAGS, " "), digits = (part: string) => new Set((part.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).filter((item) => !/^20\d\d$/.test(item)));
+	const stated = digits(text);
+	return [...new Set(sentence.match(/\bF[0-9a-f]{6}\b/g) ?? [])].flatMap((id) => {
+		const quote = facts.get(id)?.quote;
+		if (!quote || ![...digits(quote)].some((item) => stated.has(item))) return [];
+		const scopes = [...new Set([...plain(quote).matchAll(SCOPE)].map((match) => match[1]!))];
+		// "28 in total: 18 in the U.S., five in our Canadian segment" also gives the whole.
+		if (/\btotal\b/i.test(quote) || Object.values(SAME_SCOPE).some((words) => words.test(quote) && !scopes.some((scope) => SAME_SCOPE[scope] === words))) return [];
+		return scopes.length && !scopes.some((scope) => SAME_SCOPE[scope]!.test(text)) ? [`the quote of ${id} is only about the ${scopes.join(" and ")} part of the company, and the sentence does not say so. Name that part, or use the figure for the whole`] : [];
 	});
 }
 

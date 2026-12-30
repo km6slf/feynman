@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, weakReasons, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, weakReasons, leftOutScope, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -778,4 +778,15 @@ test("a judgment label covers only its own part of the sentence", () => {
 	assert.equal(risks("Both grow slowly; tariffs are its most structural risk (our judgment: imports are a third of sales)."), 0);
 	assert.equal(risks("In our judgment tariffs are the biggest risk; privacy is a more serious risk."), 0);
 	assert.equal(risks("The main risks are tariffs and privacy."), 0);
+});
+
+test("a figure for a part of the company is not given to the whole", () => {
+	const quote = "Net sales growth was due to our international markets, which includes strong eCommerce growth of $6.3 billion and $4.7 billion for fiscal 2026 and 2025.";
+	const facts = new Map([["F0dbd67", { id: "F0dbd67", claim: "Bolt eCommerce grew by $6.3B.", quote, source: "https://example.com/10-k" } as Fact]]);
+	assert.equal(leftOutScope("Bolt discloses eCommerce gains of $6.3B in FY2026 [F0dbd67].", facts).length, 1);
+	assert.equal(leftOutScope("Bolt's international eCommerce sales grew by $6.3B in FY2026 [F0dbd67].", facts).length, 0);
+	assert.equal(leftOutScope("Bolt names online growth abroad as a driver in 2026 [F0dbd67].", facts).length, 0);
+	facts.set("F0dbd68", { id: "F0dbd68", claim: "Bolt opened 28 stores.", quote: "We opened 28 stores: 18 in the U.S., five in our Canadian segment and five elsewhere.", source: "https://example.com/10-k" } as Fact);
+	assert.equal(leftOutScope("Bolt opened 28 stores [F0dbd68].", facts).length, 0);
+	assert.deepEqual(foreignSubjects("Excluding FX, sales rose 8% [F0dbd67].", facts, "excluding fx"), []);
 });
