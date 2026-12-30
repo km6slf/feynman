@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -884,6 +884,8 @@ test("growth that sped up or slowed must fit the rates of the years named", () =
 	assert.equal(speedWithoutRates("Walmart prints 4.2% and 4.4%. Comparable-sales growth decelerated at both companies; e-commerce keeps expanding (+21%, +20%).").length, 1);
 	assert.equal(speedWithoutRates("Sales growth slowed (+8.1% → +5.0%).").length, 0);
 	assert.equal(speedWithoutRates("Speculative decoding accelerated inference.").length, 0);
+	assert.equal(leadWithoutRates("Growth favors Bolt on sales (+10.1% vs +4.7%), and Nut's operating-income growth (+8.6% in FY2025) outpaced Bolt's net-income growth.").length, 1);
+	assert.deepEqual(leadWithoutRates("Bolt outgrew Nut on net sales (+10.1% vs +4.7%) and Nut's +8.6% outpaced Bolt's 8.1%."), []);
 });
 
 test("a label before a list of figures is compared with their columns", () => {

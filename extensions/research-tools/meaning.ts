@@ -125,6 +125,18 @@ function wrongLeads(text: string): string[] {
 	});
 }
 
+/** "Nut's operating income (+8.6%) outpaced Bolt's net income": nobody can check a lead when the other side has no figure. */
+export function leadWithoutRates(sentence: string): string[] {
+	if (/^\s*\|/.test(sentence)) return [];
+	const text = sentence.replace(TAGS, "").replace(/\bU\.S\./g, "US");
+	return [...text.matchAll(/\b(?:outgrew|outgrows|outpaced|outpaces)\b/gi)].flatMap((word) => {
+		const start = Math.max(...[";", ". "].map((mark) => text.lastIndexOf(mark, word.index))) + 1, rest = text.slice(word.index), end = /;(?![^(]*\))|\.\s/.exec(rest)?.index ?? rest.length;
+		// Figures before the verb belong to it only in its own clause: "sales rose 10% and 4.7%, and profit outpaced ...".
+		const lead = text.slice(start, word.index).split(/,\s(?:and|but|while)\s/i).at(-1)!;
+		return ((lead + text.slice(word.index, word.index + end)).match(/\d\s?%/g)?.length ?? 0) >= 2 ? [] : [`"${word[0]}" is stated without the growth rate of both sides. Add both, for the same measure and year and with their fact IDs, or remove the comparison`];
+	});
+}
+
 /** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
 export function wrongDirections(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
