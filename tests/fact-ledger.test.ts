@@ -287,6 +287,10 @@ test("the sources' own words answer a claim that something is not disclosed", ()
 	assert.equal(shown("Walmart does not disclose international comp sales."), "");
 	assert.equal(shown("Walmart reports no standalone membership-fee line.", "$4.4 billion"), "");
 	assert.deepEqual(topicsOf("The figure is not reported."), []);
+	// Searches run in the wrong document settle the claim's form, but the lookup still gets it.
+	const settled = checkDraft('Membership fees are not disclosed (not found; searched for "membership fees", "fee income").', new Map(), new Set(["membership fees", "fee income"]));
+	assert.equal(settled.problems.claimsOfAbsence.length, 0);
+	assert.match(shown(settled.absences.join("\n")), /\$4\.4 billion/);
 });
 
 test("a publication date counts only when the document states it", () => {

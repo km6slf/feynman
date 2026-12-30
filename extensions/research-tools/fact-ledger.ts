@@ -198,10 +198,11 @@ const SOURCE_LACKS = /\b(?:does|do|did)(?: not|n't)(?:\s+[\w-]+){0,1}\s+(?:discl
 const SEARCHED = /\bsearched (?:[^()"“]{0,80} )?for:?\s*((?:["“][^"”]+["”](?:\s*(?:,|and|or)\s*)*)+)/i;
 
 type Problem = { names?: string[]; conflicts?: string[]; columns?: string; line: number; text: string; figures?: string[]; ids?: string[]; savedAs?: string[]; notSearched?: string[]; calculations?: Calculation[] };
-export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
+const STATED_NOTE = "Your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action.";
+export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; /** Every claim that something is missing, also those whose searches were run. */ absences: string[]; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
-	const claimsOfAbsence: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
+	const absences: string[] = [], claimsOfAbsence: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -218,6 +219,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
 			const spoken = sentence.replace(/\*+/g, "");
 			if (ABSENCE.test(spoken) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(spoken)) && !/\bderived\b/i.test(sentence)) {
+				absences.push(sentence.trim());
 				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
 				// A search for "eCommerce" also covers "eCommerce sales".
 				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));
@@ -262,7 +264,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
-	return { problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length + wrongSubjects.length + wrongMeanings.length };
+	return { absences, problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + swapped.length + wrongSubjects.length + wrongMeanings.length };
 }
 
 function link(source: string): string {
@@ -467,8 +469,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// Shown once: the agent decides whether a passage answers the question.
 			const sources = new Set([...facts.values()].map((fact) => sourceKey(fact.source)));
 			const pages = () => storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => sources.has(sourceKey(url)));
-			const absent = check.problems.claimsOfAbsence, statedInSources = absent.length ? contradictionsOf(absent.map(({ text }) => text), savedQuantities(facts), pages(), quantities) : [];
-			const leftOut = ok && params.output && !held ? figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities).filter(({ passage }) => !shownLeftOut.has(passage)) : [];
+			// Also for claims whose searches were run: they may have been run in a document that does not have the figure.
+			const statedInSources = check.absences.length ? contradictionsOf(check.absences, savedQuantities(facts), pages(), quantities) : [];
+			const leftOut = ok && params.output && !held ? [...statedInSources, ...figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities)].filter(({ passage }) => !shownLeftOut.has(passage)) : [];
 			for (const { passage } of leftOut) shownLeftOut.add(passage);
 			if (ok && params.output && !held && !leftOut.length) {
 				const rendered = renderReport(markdown, facts), evidence = rendered.evidence;
@@ -482,14 +485,13 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			return reply({
 				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
-				...(statedInSources.length ? { statedInSources } : {}),
+				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
 				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
 				...(params.output ? { written: ok && !held && !leftOut.length ? written : `Nothing was written. ${held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
-					...(statedInSources.length ? ["statedInSources: your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action."] : []),
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
 					"wrongCalculations: code repeated the calculation from the facts you cite and got the result in `working`. Correct the number everywhere it appears.",
