@@ -293,6 +293,15 @@ test("the sources' own words answer a claim that something is not disclosed", ()
 	assert.match(shown(settled.absences.join("\n")), /\$4\.4 billion/);
 });
 
+test("growth of total revenue is not reported as growth of net sales", () => {
+	const fact = (id: string, claim: string, quote: string) => [id, { id, claim, quote, source: PAPER, title: "Results", kind: "company statement" } as Fact] as const;
+	const facts = new Map([fact("Faaaaa1", "FY2025 revenue was $681.0B, up 5.1%.", "Revenue of $681.0 billion, up 5.1%"), fact("Faaaaa2", "FY2025 net sales rose 5.0%.", "Net sales rose 5.0%")]);
+	const flagged = (text: string) => checkDraft(text, facts, new Set()).problems.wrongMeanings.flatMap(({ conflicts }) => conflicts ?? []).filter((item) => /growth of/.test(item)).length;
+	assert.equal(flagged("It is larger in revenue, but net sales grew slower, by +5.1% [Faaaaa1]."), 1);
+	assert.equal(flagged("Total revenue grew 5.0% [Faaaaa2]."), 1);
+	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
+});
+
 test("a publication date counts only when the document states it", () => {
 	const text = "ISSAQUAH, Wash., September 24, 2026 - Costco today announced its results.";
 	assert.deepEqual(["2026-09-24", "2026-09", "2026", "2026-10-07", "2025", "2999", "soon"].map((date) => statesDate(text, date)), [true, true, true, false, false, false, false]);

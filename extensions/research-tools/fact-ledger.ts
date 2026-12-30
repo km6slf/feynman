@@ -10,7 +10,7 @@ import { amount, type Calculation, confirmLabels, recalculate } from "./calculat
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
+import { foreignSubjects, measuresOf, mixedBases, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
@@ -226,7 +226,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of foreignSubjects(sentence, facts, ledgerText)) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
+			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);

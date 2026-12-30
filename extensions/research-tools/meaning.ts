@@ -81,3 +81,18 @@ export function mixedMeasures(sentence: string, facts: Iterable<Cited>): string[
 	}
 	return [...found];
 }
+
+const SALES_MEASURE = /\b(?:(net sales)|((?:total |consolidated )?revenues?)|comp(?:arable)?s?\b|membership|e-?commerce|digital|operating|income|margins?|earnings|profit)\b/gi;
+const CITED_GROWTH = /([+−-]?\d+(?:\.\d+)?)\s?%\s*\[(F[0-9a-f]{6})\]/g;
+
+/** Growth named as net sales whose fact states only the growth of revenue, or the other way round: the two differ by fees and other income. */
+export function mixedBases(sentence: string, facts: Map<string, Cited & { claim: string }>): string[] {
+	if (/^\s*\|/.test(sentence)) return [];
+	return [...sentence.matchAll(CITED_GROWTH)].flatMap(([, figure, id], index, all) => {
+		const fact = facts.get(id!), named = [...sentence.slice(0, all[index]!.index).replace(/\[[^\]]*\]|\([^)]*\)/g, " ").matchAll(SALES_MEASURE)].at(-1);
+		if (!fact || !named || !(named[1] || named[2])) return [];
+		const said = `${fact.claim} ${fact.quote}`, sales = /\bsales\b/i.test(said), revenue = /\brevenues?\b/i.test(said);
+		if (named[1] ? revenue && !sales : sales && !revenue) return [`${figure}% is the growth of ${named[1] ? "total revenue" : "net sales"} in ${id}, not of ${named[0].toLowerCase()}`];
+		return [];
+	});
+}
