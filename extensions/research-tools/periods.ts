@@ -48,9 +48,12 @@ export function checkPeriod(claim: string, quote: string, page: string, start: n
 
 const YEAR = String.raw`(?:FY\s?|fiscal (?:year )?)(?:20)?(\d\d)\b(?!\d)`;
 // "4.4% in FY2024", "$4.4 billion (FY2026)".
-const YEAR_AFTER = new RegExp(`^(?:\\s?(?:%|[BMK]\\b|billion|million))?[^\\d;.,→()]{0,15}?(?:\\b(?:in|for|during) |\\()${YEAR}`, "i");
+const YEAR_AFTER = new RegExp(`^(?:\\s?(?:%|[BMK]\\b|billion|million))?[^\\d;.,→()]{0,15}?(?:\\b(?:in|for|during) ${YEAR}|\\(${YEAR}(?=\\s*[),;:]))`, "i");
 // "FY2024: 4.4%", "FY2024 — Walmart U.S. 4.5%", "fiscal 2026: $29.8 billion".
 const YEAR_BEFORE = new RegExp(`${YEAR}(?:\\s*[:=—–-]\\s*|\\s+)(?![^\\d]*\\b(?:and|from|vs|versus|than|over|to)\\b)[^\\d;.→()]{0,30}?(?:U\\.S\\. )?[$€£+~−-]*$`, "i");
+
+/** "fiscal 2026, 2025 and 2024" names three fiscal years: each gets the prefix that only the first one has. */
+const eachYear = (text: string) => text.replace(/\b(FY\s?|fiscal (?:years? )?)(20\d\d)((?:(?:,|,? and|,? vs\.?|\/) ?(?:20\d\d)\b)+)/gi, (_all, prefix: string, first: string, rest: string) => `${prefix}${first}${rest.replace(/20\d\d/g, (year) => `${prefix}${year}`)}`);
 
 /** The fiscal year that a text gives to each figure right next to it. Figures without one are left out. */
 function yearsOfFigures(text: string): Map<string, Set<string>> {
@@ -58,7 +61,7 @@ function yearsOfFigures(text: string): Map<string, Set<string>> {
 	for (const match of clean.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
 		const before = clean.slice(Math.max(0, match.index - 60), match.index), after = clean.slice(match.index + match[0].length, match.index + match[0].length + 50);
 		if (/(?:FY\s?|fiscal (?:year )?)$/i.test(before) || /^[\s-]?(?:wks?|weeks?|months?|days?)\b/i.test(after)) continue;
-		const year = YEAR_AFTER.exec(after)?.[1] ?? YEAR_BEFORE.exec(before)?.[1];
+		const year = YEAR_AFTER.exec(after)?.slice(1).find(Boolean) ?? YEAR_BEFORE.exec(before)?.[1];
 		if (year) { const key = figureKey(match[0], after); found.set(key, (found.get(key) ?? new Set()).add(year)); }
 	}
 	return found;
@@ -76,7 +79,7 @@ export function wrongYears(sentence: string, claims: string[], header?: string):
 		return own.length === 1 && !new RegExp(YEAR, "i").test(cell) ? cell.replace(/(?<![\p{L}\d.,])[$€£]?\d/gu, (digit) => `; ${own[0]![0]}: ${digit}`) : cell;
 	}) : [sentence];
 	const known = new Map<string, Set<string>>();
-	for (const claim of claims) {
+	for (const claim of claims.map(eachYear)) {
 		// A fact often lists several years. Only a year that it does not name at all is a contradiction.
 		const years = [...claim.matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!);
 		for (const match of claim.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
@@ -100,7 +103,7 @@ export function otherYear(claim: string, facts: Iterable<{ id: string; claim: st
 		// "$11,685M vs $10,383M" gives the second amount to a year it does not name.
 		.filter((match) => !/\b(?:vs\.?|versus|against|from|than|to|over)\s+[$€£]?$/i.test(text.slice(0, match.index)))
 		.map((match) => [figureKey(match[0], text.slice(match.index + match[0].length)), match[0]] as const).filter(([key]) => /^\d{5,}$/.test(key)));
-	const yearsIn = (text: string) => new Set([...text.matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!));
+	const yearsIn = (text: string) => new Set([...eachYear(text).matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!));
 	const own = amounts(claim), years = yearsIn(claim);
 	if (!own.size || !years.size) return undefined;
 	for (const fact of facts) {

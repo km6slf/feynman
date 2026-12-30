@@ -231,6 +231,10 @@ test("a draft uses the fiscal years that its facts name", () => {
 	assert.deepEqual(wrongYears("| Revenue | $713.163B [F1a2b3c] |", [revenue], "| Item | FY2025 |"), ["FY2025, but the cited fact says FY2026"]);
 	assert.deepEqual(wrongYears("| Revenue | $713.163B [F1a2b3c] |", [revenue], "| Item | FY2026 |"), []);
 	assert.deepEqual(wrongYears("Total revenue was $713.163B in fiscal year 2026, against $680.985B in FY2025 [F1a2b3c].", [revenue]), []);
+	const fees = "Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024, respectively.";
+	assert.deepEqual(wrongYears("Membership fee revenue: $3.8B (FY25) to $4.4B (FY26) [F1a2b3c].", [fees]), []);
+	assert.deepEqual(wrongYears("Membership fee revenue: $3.8B (FY23) [F1a2b3c].", [fees]), ["FY2023, but the cited fact says FY2026 or FY2025 or FY2024"]);
+	assert.deepEqual(wrongYears("It rose from 4% to 17% [F1a2b3c] (FY25 was distorted by timing).", ["FY2026 Q4 growth: +17%."]), []);
 	// A fact that lists two years, or none, contradicts neither.
 	assert.deepEqual(wrongYears("Operating income: $29.348B in FY2025 and $29.825B in FY2026 [F4d5e6f].", [both]), []);
 	assert.deepEqual(wrongYears("Revenue was $713.163B in FY2025 [F1a2b3c].", ["Revenue was $713.163 billion."]), []);
@@ -299,6 +303,7 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	const flagged = (text: string) => checkDraft(text, facts, new Set()).problems.wrongMeanings.flatMap(({ conflicts }) => conflicts ?? []).filter((item) => /growth of/.test(item)).length;
 	assert.equal(flagged("It is larger in revenue, but net sales grew slower, by +5.1% [Faaaaa1]."), 1);
 	assert.equal(flagged("Total revenue grew 5.0% [Faaaaa2]."), 1);
+	assert.equal(flagged("Membership fee revenue grew 5.0% [Faaaaa2]."), 0);
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
 });
 
@@ -570,6 +575,7 @@ test("two shares of two measures are not one share", () => {
 	assert.deepEqual(measuresOf(facts[0]!.quote), { first: "86", second: "83", of: "net sales", and: "operating income" });
 	assert.deepEqual(mixedMeasures("It is concentrated (U.S./Canada ~83–86% of sales).", facts), ["86% is of net sales, 83% is of operating income"]);
 	assert.deepEqual(mixedMeasures("It made 86% of net sales and 83% of operating income there.", facts), []);
+	assert.deepEqual(mixedMeasures("U.S./Canada made 86% and 84% (FY25) / 86% and 83% (FY26) of net sales and operating income.", facts), []);
 	assert.deepEqual(mixedMeasures("It made 86% of its sales there.", facts), []);
 });
 

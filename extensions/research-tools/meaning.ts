@@ -76,13 +76,13 @@ export function mixedMeasures(sentence: string, facts: Iterable<Cited>): string[
 		const names = [pair.of, pair.and].map((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(text));
 		// "86% U.S./83% Canada of sales and operating income": what stands between the figures must name the first measure, or be only a connector.
 		const between = new RegExp(`(?<![\\d.])${pair.first.replace(".", "\\.")}\\s?%(.{1,60}?)(?<![\\d.])${pair.second.replace(".", "\\.")}\\s?%`).exec(text)?.[1] ?? "";
-		const relabelled = /\p{L}/u.test(between.replace(/\b(?:and|or|to|vs|versus|respectively)\b/gi, "")) && ![pair.of, pair.and].some((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(between));
+		const relabelled = /\p{L}/u.test(between.replace(/\b(?:and|or|to|vs|versus|respectively|(?:in |for )?(?:FY|fiscal (?:year )?)\s?\d{2,4})\b/gi, "")) && ![pair.of, pair.and].some((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(between));
 		if (names[0] !== names[1] || relabelled) found.add(`${pair.first}% is of ${pair.of}, ${pair.second}% is of ${pair.and}`);
 	}
 	return [...found];
 }
 
-const SALES_MEASURE = /\b(?:(net sales)|((?:total |consolidated )?revenues?)|comp(?:arable)?s?\b|membership|e-?commerce|digital|operating|income|margins?|earnings|profit)\b/gi;
+const SALES_MEASURE = /\b(?:(net sales)|((?:total |consolidated )?revenues?)|comp(?:arable)?s?\b|(?:membership|advertising|other)(?: fees?)?(?: revenues?| income)?|e-?commerce|digital|operating|income|margins?|earnings|profit)\b/gi;
 const CITED_GROWTH = /([+−-]?\d+(?:\.\d+)?)\s?%\s*\[(F[0-9a-f]{6})\]/g;
 
 /** Growth named as net sales whose fact states only the growth of revenue, or the other way round: the two differ by fees and other income. */
