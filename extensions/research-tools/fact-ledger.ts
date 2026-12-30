@@ -9,7 +9,7 @@ import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
-import { checkPeriod, leftOutExclusion, statesDate, wrongYears } from "./periods.js";
+import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { figuresLeftOut } from "./unsaved-figures.js";
@@ -417,6 +417,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				const title = input.title ?? [...existing.values()].find((fact) => !isFileName(fact.title) && sourceKey(fact.source) === sourceKey(input.source))?.title;
 				const result = checkFact(texts, title ? { ...input, title } : input);
 				if ("problem" in result) { rejected.push({ claim: input.claim, source: input.source, problem: result.problem }); continue; }
+				const other = otherYear(input.claim, existing.values());
+				if (other) { rejected.push({ claim: input.claim, source: input.source, problem: `${other.id} gives ${other.figure} to ${other.year}. Look up which name the company itself uses for this fiscal year; it is often the year in which it ends. If ${other.id} is right, cite it, or correct the year here. If it is wrong, say so in your notes and save the fact with both names, such as "FY2026 (called FY2025 in ${other.id})".` }); continue; }
 				if (!existing.has(result.fact.id)) lines += `${JSON.stringify(result.fact)}\n`;
 				existing.set(result.fact.id, result.fact);
 				saved.push({ id: result.fact.id, claim: result.fact.claim, ...(result.note ? { note: result.note } : {}) });

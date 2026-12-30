@@ -91,6 +91,25 @@ export function wrongYears(sentence: string, claims: string[], header?: string):
 	})))];
 }
 
+/**
+ * An earlier fact that gives the same exact amount, such as 680,985, to another fiscal year. Rounded amounts are
+ * left out because they can be equal by chance.
+ */
+export function otherYear(claim: string, facts: Iterable<{ id: string; claim: string }>): { id: string; figure: string; year: string } | undefined {
+	const amounts = (text: string) => new Map([...text.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)]
+		// "$11,685M vs $10,383M" gives the second amount to a year it does not name.
+		.filter((match) => !/\b(?:vs\.?|versus|against|from|than|to|over)\s+[$€£]?$/i.test(text.slice(0, match.index)))
+		.map((match) => [figureKey(match[0], text.slice(match.index + match[0].length)), match[0]] as const).filter(([key]) => /^\d{5,}$/.test(key)));
+	const yearsIn = (text: string) => new Set([...text.matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!));
+	const own = amounts(claim), years = yearsIn(claim);
+	if (!own.size || !years.size) return undefined;
+	for (const fact of facts) {
+		const figure = [...amounts(fact.claim).keys()].find((key) => own.has(key)), named = yearsIn(fact.claim);
+		if (figure && named.size && ![...named].some((year) => years.has(year))) return { id: fact.id, figure: own.get(figure)!, year: `FY20${[...named][0]}` };
+	}
+	return undefined;
+}
+
 /** The "Excluding Fuel" subheading over the part of a table that a quote comes from, when the claim leaves it out. */
 export function leftOutExclusion(claim: string, quote: string, page: string, start: number): string | undefined {
 	if (/\b(?:exclud\w*|ex|without|adjusted|net of)\b/i.test(`${claim} ${quote}`)) return undefined;

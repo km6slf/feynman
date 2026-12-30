@@ -10,7 +10,7 @@ import { logSearch, missingPassages, passages, searchedTerms } from "../extensio
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
-import { checkPeriod, leftOutExclusion, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
+import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -238,6 +238,17 @@ test("a draft uses the fiscal years that its facts name", () => {
 	const found = (draft: string) => checkDraft(draft, ledger).problems.wrongMeanings.flatMap(({ conflicts }) => conflicts);
 	assert.deepEqual(found("| Item | FY2025 |\n|---|---|\n| Revenue | $713.163B [F1a2b3c] |"), ["FY2025, but the cited fact says FY2026"]);
 	assert.deepEqual(found("| Item | FY2025 |\n|---|---|\n\n| Item | FY2026 |\n|---|---|\n| Revenue | $713.163B [F1a2b3c] |"), []);
+});
+
+test("one amount is not saved for two fiscal years", () => {
+	const facts = [{ id: "F1a2b3c", claim: "FY2025 net sales: $674.538 billion; total revenues $680.985 billion, up 5.1%." }];
+	assert.deepEqual(otherYear("FY2024 total revenues: as reported $680,985 million, up 5.1%.", facts), { id: "F1a2b3c", figure: "680,985", year: "FY2025" });
+	assert.equal(otherYear("FY2025 total revenues: $680,985 million.", facts), undefined);
+	assert.equal(otherYear("FY2026 total revenues: $713,163 million, against $680,985 million in FY2025.", facts), undefined);
+	assert.equal(otherYear("Total revenues: $680,985 million.", facts), undefined);
+	assert.equal(otherYear("FY2026 total revenues: $713,163 million vs $680,985 million.", facts), undefined);
+	assert.equal(otherYear("FY2024 comparable sales rose 5.1%.", facts), undefined);
+	assert.equal(otherYear("FY2026 (called FY2025 in F1a2b3c) total revenues: $680,985 million.", facts), undefined);
 });
 
 test("a publication date counts only when the document states it", () => {
