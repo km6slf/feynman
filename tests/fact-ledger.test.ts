@@ -265,6 +265,10 @@ test("a draft uses the fiscal years that its facts name", () => {
 	assert.deepEqual(wrongYears("Membership fee revenue: $3.8B (FY25) to $4.4B (FY26) [F1a2b3c].", [fees]), []);
 	assert.deepEqual(wrongYears("Net sales: $269.9B (FY2025) [F1a2b3c].", ["FY2026: net sales increased 10.1% to $297.2B from $269.9B."]), []);
 	assert.deepEqual(wrongDirections("Online sales grew 16% in Q4 FY25 → 24% in Q4 FY26."), []);
+	assert.deepEqual(wrongDirections("Both grew revenue: Bolt +8.1% → +10.1%; Nut +5.1% → +4.7%."), []);
+	assert.equal(wrongDirections("Growth accelerated (+5.1% → +4.7%).").length, 1);
+	const sized = (size: string) => wrongDirections(`Bolt earns fee income ($5,323M → $5,907M [F1a2b3c]); Nut's line is ${size} and bundled ($6,447M → $6,750M [F1a2b3d]).`);
+	assert.deepEqual([sized("smaller"), sized("larger")], [['"smaller" with $6,750M against $5,907M'], []]);
 	assert.equal(wrongDirections("Online sales grew (25% → 24%).").length, 1);
 	const statement = "FY2026 statements of income: net sales $297,247 FY. Prior year: net sales $269,912 FY; membership fees $5,323 FY.";
 	assert.deepEqual(wrongYears("FY2025 membership fees were $5.323B and net sales $269.912B [F1a2b3c].", [statement]), []);
@@ -342,6 +346,14 @@ test("growth of total revenue is not reported as growth of net sales", () => {
 	assert.equal(flagged("Total revenue grew 5.0% [Faaaaa2]."), 1);
 	assert.equal(flagged("Membership fee revenue grew 5.0% [Faaaaa2]."), 0);
 	assert.equal(flagged("Revenue grew 5.1% [Faaaaa1] and net sales grew 5.0% [Faaaaa2]."), 0);
+});
+
+test("a share of 11% may stand as 0.11 in a formula", () => {
+	const fact = (id: string, claim: string) => [id, { id, claim, quote: claim, source: PAPER, title: "Results", kind: "company statement", scale: "m" } as Fact] as const;
+	const facts = new Map([fact("Faaaaa1", "Online sales were 11% of net sales."), fact("Faaaaa2", "Net sales were $297,247.")]);
+	const open = (text: string) => { const { problems } = checkDraft(text, facts, new Set()); return problems.calculationsNotReproduced.length + problems.wrongCalculations.length; };
+	assert.equal(open("Online sales were about $32.7B (our calculation from [Faaaaa1], [Faaaaa2]: 0.11 × 297,247 = 32,697)."), 0);
+	assert.equal(open("Online sales were about $35.7B (our calculation from [Faaaaa1], [Faaaaa2]: 0.12 × 297,247 = 35,670)."), 1);
 });
 
 test("one label for two measures and results left as fractions are reported", () => {

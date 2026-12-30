@@ -21,6 +21,8 @@ function operand(value: string, unit: string, inputs: Quantity[]): number | unde
 	const number = Number(value), step = 10 ** -(value.split(".")[1]?.length ?? 0);
 	if (unit === "%") return inputs.some((item) => item.unit === "%" && Number(item.value) === number) ? number / 100 : undefined;
 	if (!unit && (number === 1 || number === 100)) return number;
+	// "0.11 × 297,247" for a share of 11%.
+	if (!unit && /^0\.\d+$/.test(value) && inputs.some((item) => item.unit === "%" && Math.abs(Number(item.value) - number * 100) < 1e-9)) return number;
 	const amounts = inputs.map(amount).filter(Number.isFinite);
 	const precise = value.replace(/\D/g, "").replace(/^0+/, "").length >= 3;
 	// "4.4" can stand for $4.4 billion, but only exactly.
@@ -37,6 +39,8 @@ function operand(value: string, unit: string, inputs: Quantity[]): number | unde
  */
 export function restates(item: Quantity, sentence: string, inputs: Quantity[]): boolean {
 	if (item.unit === "%" || item.value.replace(/\D/g, "").replace(/^0+/, "").length < 2) return false;
+	// "0.11 × 297,247": the sign belongs to the formula, not to the figure as in "a 3× speedup".
+	if (/^x$/i.test(item.unit) && new RegExp(`(?<![\\d.,])${item.value.replace(".", "\\.")}\\s?×\\s*[$€£(]?\\d`).test(sentence)) return operand(item.value, "", inputs) !== undefined;
 	if (item.unit) return item.unit in SCALES && item.value.replace(/\D/g, "").length >= 3 && operand(item.value, item.unit, inputs) !== undefined;
 	const text = item.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	return !item.currency && operand(item.value, "", inputs) !== undefined && new RegExp(`[÷/×*−+]\\s*\\(?${text}(?![\\d.,]\\d)|(?<![\\d.,])${text}\\)?\\s*[÷/×*−+]`).test(sentence);

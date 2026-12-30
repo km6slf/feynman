@@ -137,17 +137,34 @@ export function leadWithoutRates(sentence: string): string[] {
 	});
 }
 
+const SIZE = /\b(?:is|are|was|were|remains?)\s+(?:much |far |clearly |slightly |also )?(smaller|lower|larger|bigger|higher)\b/i;
+const LAST_AMOUNT = /[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?(?![^;]*[$€£]\d)/i;
+
+/** "Bolt's fees ($5,323M → $5,907M); Nut's line is smaller ($6,447M → $6,750M)": the latest amounts on both sides say the opposite. */
+function wrongSizes(sentence: string): string[] {
+	if (/^\s*\|/.test(sentence)) return [];
+	const parts = sentence.split(";");
+	return parts.slice(1).flatMap((part, index) => {
+		const size = SIZE.exec(part), own = size && LAST_AMOUNT.exec(part.slice(size.index)), other = LAST_AMOUNT.exec(parts[index]!);
+		if (!size || !own || !other || own[2]?.[0]?.toUpperCase() !== other[2]?.[0]?.toUpperCase()) return [];
+		const [mine, theirs] = [own, other].map((amount) => Number(amount![1]!.replace(/,/g, ""))) as [number, number];
+		return (/smaller|lower/i.test(size[1]!) ? mine > theirs : mine < theirs) ? [`"${size[1]}" with ${own[0].trim()} against ${other[0].trim()}`] : [];
+	});
+}
+
 /** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
 export function wrongDirections(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
 	const value = (sign: string, digits: string) => Number(digits.replace(/,/g, "")) * (/[−-]/.test(sign) ? -1 : 1);
-	return [...wrongSpeeds(text), ...wrongLeads(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
+	return [...wrongSpeeds(text), ...wrongLeads(text), ...wrongSizes(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
 		const word = words.filter((item) => item.index! < pair.index!).at(-1);
 		if (!word || /^\s*\|/.test(text)) return [];
 		// "Grew 16% in Q4 FY25 → 24%": the first number belongs to the name of the period.
 		if (/(?:\bFY|\bQ|\bfiscal(?: year)?)\s?$/i.test(text.slice(0, pair.index + pair[0].search(/\d/)))) return [];
 		// Work that "accelerated" from 10 to 2 hours took less time. Only a rate rises with its speed.
 		if (/^(?:accel|decel|slow)/i.test(word[0]) && pair[3] !== "%") return [];
+		// "Revenue grew: +5.1% → +4.7%" gives two growth rates, and both are growth.
+		if (word[1] && pair[1] === "+" && pair[4] === "+" && pair[3] === "%" && !/^(?:accel|speed|sped)/i.test(word[0])) return [];
 		const change = value(pair[4]!, pair[5]!) - value(pair[1]!, pair[2]!);
 		return (word[1] && change < 0) || (word[2] && change > 0) ? [`"${word[0]}" with ${pair[0].trim()}`] : [];
 	})];
