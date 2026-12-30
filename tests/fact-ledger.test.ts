@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, weakReasons, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -760,4 +760,22 @@ test("a list of searches does not excuse \"not disclosed\" when a saved fact sta
 	assert.deepEqual(absent(claim).map(({ savedAs }) => savedAs), [["F0dbd67"]]);
 	assert.deepEqual(absent(`${claim}\n\nMembership fee revenue was $4.4 billion [F0dbd67].`), []);
 	assert.deepEqual(absent('- Bolt: net sales for clubs are not disclosed (not found; searched for "membership fee income", "membership and other income").'), []);
+});
+
+test("the reason in a judgment label must be true and sourced", () => {
+	const count = (text: string) => weakReasons(text).length;
+	assert.equal(count("Bolt discloses more (our judgment: 8 Item 1A passages listed here vs 6 Acme passages [F0dbd67, F0dbd68])."), 1);
+	assert.equal(count("Bolt is more diversified (our judgment: three reportable segments vs Acme's single operation [release table, not saved as a fact])."), 1);
+	assert.equal(count("Bolt is more diversified (our judgment: three segments vs one)."), 1);
+	assert.equal(count("Bolt is larger (our judgment: revenue $713.2B vs $303.2B [F0dbd67; F0dbd68])."), 0);
+	assert.equal(count("Acme is steadier (our judgment: its fees recur every year)."), 0);
+	assert.equal(count("Other passages are not individually saved as facts."), 0);
+});
+
+test("a judgment label covers only its own part of the sentence", () => {
+	const risks = (text: string) => rankedRisks(text, new Map()).length;
+	assert.equal(risks("Both grow slowly (our judgment: margins are flat; sales rose); tariffs are its most structural risk."), 1);
+	assert.equal(risks("Both grow slowly; tariffs are its most structural risk (our judgment: imports are a third of sales)."), 0);
+	assert.equal(risks("In our judgment tariffs are the biggest risk; privacy is a more serious risk."), 0);
+	assert.equal(risks("The main risks are tariffs and privacy."), 0);
 });

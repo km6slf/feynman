@@ -126,7 +126,7 @@ const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|
  */
 export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));
 
-const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller|heavier|lighter|wider|broader|narrower)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\bhard(?:er)? to diversify\b/gi;
+const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller|heavier|lighter|wider|broader|narrower)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\b(?:(?:most|least)\s+[\w-]+|biggest|largest|greatest)\s+(?:[\w-]+\s+)?(?:risks?|exposure)\b|\bhard(?:er)? to diversify\b/gi;
 const OWN_VIEW = /\b(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|interpretation|assessment|inference)\b/i;
 
 /**
@@ -134,10 +134,32 @@ const OWN_VIEW = /\b(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|interpret
  * is the writer's opinion unless a cited fact says it in these words, and the reader must see that.
  */
 export function rankedRisks(sentence: string, facts: Map<string, Cited>): string[] {
-	if (OWN_VIEW.test(sentence)) return [];
+	// A label belongs to its own part of the sentence: "Both are slow (our judgment: ...); privacy is its most serious risk".
+	const outside = sentence.replace(/\((?:[^()]|\([^()]*\))*\)/g, (part) => (OWN_VIEW.test(part) ? "(OWNVIEW)" : part));
+	if (OWN_VIEW.test(outside)) return [];
+	const open = outside.split(/;\s+/).filter((part) => !part.includes("(OWNVIEW)")).join("; ");
 	const cited = plain((sentence.match(/\bF[0-9a-f]{6}\b/g) ?? []).map((id) => `${facts.get(id)?.claim ?? ""} ${facts.get(id)?.quote ?? ""}`).join(" "));
-	return [...new Set(sentence.replace(TAGS, "").replace(/\*+/g, "").match(RISK_RANK) ?? [])].filter((phrase) => !cited.includes(plain(phrase)))
+	return [...new Set(open.replace(TAGS, "").replace(/\*+/g, "").match(RISK_RANK) ?? [])].filter((phrase) => !cited.includes(plain(phrase)))
 		.map((phrase) => `"${phrase}" ranks a risk, and no cited fact does. Remove the ranking, or label it in the sentence with the reason: (our judgment: ...)`);
+}
+
+const COUNT = String.raw`(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?single)`;
+const OWN_LIST = new RegExp(String.raw`\b${COUNT}\s+(?:[\w-]+\s+){0,3}(?:passages?|risks?|risk factors?|items?|bullets?|facts?)\b[^;]*?\b(?:vs\.?|versus|against|compared)\s[^;]*?\b${COUNT}\b`, "i");
+const COUNTED = new RegExp(String.raw`\b${COUNT}\b[^;]*?\b(?:vs\.?|versus|against|compared (?:with|to))\s`, "i");
+
+/**
+ * "(our judgment: 8 risks listed here vs 6)" and "(our judgment: three segments vs one, not saved as a fact)": the
+ * label marks an opinion, but its reason must still be true. How many items this report lists says nothing about a
+ * company, and a count that no fact states is a claim without a source.
+ */
+export function weakReasons(sentence: string): string[] {
+	const labels = (sentence.match(/\((?:[^()]|\([^()]*\))*\)/g) ?? []).filter((part) => /^\(\s*(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|assessment)\b/i.test(part));
+	return labels.flatMap((label) => {
+		const short = label.length > 120 ? `${label.slice(0, 117)}...` : label;
+		if (OWN_LIST.test(label)) return [`${short} counts the items that this report lists. That shows what was saved, not what a company discloses. Remove the comparison`];
+		if (/\bnot (?:\w+ )?saved as (?:a )?facts?\b/i.test(label) || COUNTED.test(label) && !/\bF[0-9a-f]{6}\b/.test(label)) return [`${short} gives a reason that no fact states. Save a fact for each side and cite it inside the label, or remove the statement`];
+		return [];
+	});
 }
 
 const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b/gi;
