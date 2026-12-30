@@ -137,6 +137,14 @@ export function leadWithoutRates(sentence: string): string[] {
 	});
 }
 
+const MARGIN_RANK = /(?<!\b(?:may|can|could|will|would|might|to|and|or|that|which) )\b(?:(?:much |far |significantly |clearly |structurally )?(?:higher|lower|better|superior|thin(?:ner)?|fatter|wider|richer|stronger|weaker)[- ](?:absolute |operating |profit |net )*margins?|margins? (?:is|are|was|were) (?:much |far |well )?(?:higher|lower|above|below|thinner|better)|(?:far |well )?(?:above|below) \p{Lu}[\p{L}'’]+ (?:much )?(?:higher |lower )?(?:operating )?margins?)\b/iu;
+
+/** "Bolt is the higher-margin business", in a report whose own table says 3.9% against 4.2%. The two figures have to stand beside the claim. */
+export function marginWithoutFigures(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), claim = MARGIN_RANK.exec(text)?.[0];
+	return !claim || /^\s*\|/.test(text) || /\bgross\b/i.test(text) || (text.match(/\d\s?%/g)?.length ?? 0) >= 2 ? [] : [`"${claim}" is stated without the margin of each side. Compare the margins that the text gives, put both figures and their fact IDs beside the claim, and turn it round or remove it if they do not support it`];
+}
+
 const SIZE = /\b(?:is|are|was|were|remains?)\s+(?:much |far |clearly |slightly |also )?(smaller|lower|larger|bigger|higher)\b/i;
 const LAST_AMOUNT = /[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?(?![^;]*[$€£]\d)/i;
 
