@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { confirmLabels, formulas, recalculate } from "../extensions/research-tools/calculations.js";
-import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
+import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
@@ -139,6 +139,21 @@ test("table figures keep their scale, and a chance near miss does not make a rig
 	assert.equal(checkDraft(`Income was $11.685B on sales of $297.2B, a margin of 3.93% ${from}.`, facts).blocking, 0);
 	const wrong = checkDraft(`The margin was 3.99% ${from}.`, facts).problems;
 	assert.deepEqual([wrong.wrongCalculations.length, wrong.calculationsNotReproduced.length], [0, 1]);
+});
+
+test("a working text that lost all its fact IDs is put back", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "ids-")), at = (path: string) => join(cwd, "outputs", ".drafts", path), known = new Map<string, string>();
+	mkdirSync(at("."), { recursive: true });
+	writeFileSync(at("deal-facts.jsonl"), "");
+	writeFileSync(at("deal-cited.md"), "Sales were $5 [F1a2b3c].");
+	writeFileSync(at("deal-rendered.md"), "Sales were $5 [1].");
+	assert.deepEqual(await restoreFactIds(cwd, known), []);
+	writeFileSync(at("deal-cited.md"), "Sales were $6 [F1a2b3c].");
+	assert.deepEqual(await restoreFactIds(cwd, known), []);
+	writeFileSync(at("deal-cited.md"), "Sales were $5 [1].");
+	assert.deepEqual(await restoreFactIds(cwd, known), [{ path: at("deal-cited.md"), other: at("deal-cited-without-ids.md") }]);
+	assert.deepEqual(["deal-cited.md", "deal-cited-without-ids.md", "deal-rendered.md"].map((name) => readFileSync(at(name), "utf8")), ["Sales were $6 [F1a2b3c].", "Sales were $5 [1].", "Sales were $5 [1]."]);
+	assert.deepEqual(await restoreFactIds(join(cwd, "missing"), known), []);
 });
 
 test("a report that was copied past the check goes back to the drafts", async () => {

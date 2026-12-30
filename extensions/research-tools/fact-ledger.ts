@@ -414,6 +414,27 @@ export async function returnUncheckedReports(cwd: string): Promise<string[]> {
 	return moved;
 }
 
+/**
+ * Puts back a working text whose fact IDs all vanished, for example because the numbered report was copied over it:
+ * without the IDs, no later correction can be checked. `known` holds the last version with IDs seen in this session.
+ */
+export async function restoreFactIds(cwd: string, known: Map<string, string>): Promise<{ path: string; other: string }[]> {
+	const drafts = resolve(cwd, "outputs", ".drafts"), restored: { path: string; other: string }[] = [];
+	const names = await readdir(drafts).catch(() => [] as string[]);
+	if (!names.some((name) => name.endsWith("-facts.jsonl"))) return restored;
+	for (const name of names.filter((entry) => /-(?:draft|cited|revised)\.md$/.test(entry))) {
+		const path = resolve(drafts, name), text = await readFile(path, "utf8").catch(() => ""), before = known.get(path);
+		if (text.search(FACT_TAG) >= 0) { known.set(path, text); continue; }
+		// An empty file is a rewrite that has just begun.
+		if (!before || !text.trim()) continue;
+		const other = path.replace(/\.md$/, "-without-ids.md");
+		await writeFile(other, text);
+		await writeFile(path, before);
+		restored.push({ path, other });
+	}
+	return restored;
+}
+
 const REMOVED_ADDRESS = "(address removed: not opened or found in this run)";
 
 /** Addresses in a provenance file that occur in no source, note, plan or fetch of the run are inventions; they are taken out. */
@@ -441,7 +462,7 @@ export async function removeInventedAddresses(cwd: string, sources: string[], re
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const shownLeftOut = new Set<string>();
 	const lostHeld = new Map<string, number>();
-	const lastChecked = new Map<string, string>();
+	const lastChecked = new Map<string, string>(), withIds = new Map<string, string>();
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
@@ -449,6 +470,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const restored = await restoreBuiltFiles(ctx.cwd, built).catch(() => []);
 		const invented = await removeInventedAddresses(ctx.cwd, texts.sources()).catch(() => []);
 		const notes = invented.map(({ path, removed }) => `[Feynman] These addresses in ${path} were not opened or found in this run, so they were removed: ${removed.join(", ")}. Copy the addresses from the report's Sources list instead of writing them from memory.`);
+		for (const { path, other } of await restoreFactIds(ctx.cwd, withIds).catch(() => [])) notes.push(`[Feynman] ${path} no longer had any fact ID such as [F1a2b3c], which every later check and correction needs, so its last version with IDs was put back. What you wrote is in ${other}. Make changes in ${path} and keep the IDs. The numbered version stays in the -rendered.md file.`);
 		if (restored.length) notes.push(`[Feynman] ${restored.join(" and ")} changed after the check, so the checked version was put back. Your version is in outputs/.drafts with a name that ends in -edited.md. Make the change in the cited draft and run feynman_fact_check with output again.`);
 		if (!moved.length && !notes.length) return undefined;
 		if (!moved.length) return { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] };
@@ -512,6 +534,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
 			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
+			if (markdown.search(FACT_TAG) >= 0) withIds.set(at(ctx?.cwd, params.path), markdown);
 			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
 			// With a copy as path, the text with fact IDs would still be lost: these two names belong to it.
