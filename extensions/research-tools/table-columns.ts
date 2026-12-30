@@ -80,10 +80,23 @@ const ADJUSTED = /adjust|\badj\b/i;
  */
 export function swappedLabels(text: string, columns: Column[]): string[] {
 	if (!columns.some(({ heading }) => ADJUSTED.test(heading)) || !columns.some(({ heading }) => !ADJUSTED.test(heading))) return [];
-	return [...withoutTags(text).matchAll(/(?<![\d.,])[$€£¥]?(\d[\d,]*(?:\.\d+)?)\s?%?\s*\(?(?:on an?\s+)?(unadjusted|unadj|non-adjusted|as[- ]reported|reported|rep|adjusted|adj)\b/gi)].flatMap((match) => {
+	return [...listsUnderLabel(text, columns), ...[...withoutTags(text).matchAll(/(?<![\d.,])[$€£¥]?(\d[\d,]*(?:\.\d+)?)\s?%?\s*\(?(?:on an?\s+)?(unadjusted|unadj|non-adjusted|as[- ]reported|reported|rep|adjusted|adj)\b/gi)].flatMap((match) => {
 		const same = columns.filter(({ figure }) => digits(figure) === digits(match[1]!));
 		const claimsAdjusted = /^adj/i.test(match[2]!);
 		return same.length && same.every(({ heading }) => ADJUSTED.test(heading) !== claimsAdjusted) ? [match[0].trim()] : [];
+	})];
+}
+
+/** "Adjusted: U.S. 8.2%, Canada 7.8%, total 8.4%; unadjusted total 6.6%": one label that stands before a list of figures. */
+function listsUnderLabel(text: string, columns: Column[]): string[] {
+	return withoutTags(text).replace(/\[[^\]]*\]/g, " ").split(/;|\n|(?<!\bU\.S)\.\s/).flatMap((part) => {
+		const labels = [...part.matchAll(/\b(?:(adjusted|adj)|unadjusted|unadj|non-adjusted|as[- ]reported|reported)\b(?!\s+(?:EPS|earnings|operating|income|diluted|net))/gi)];
+		const first = part.search(/\d[\d.,]*\s?%/);
+		if (labels.length !== 1 || first < 0 || labels[0]!.index! > first) return [];
+		const known = [...part.slice(labels[0]!.index).matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s?%/g)].map((match) => columns.filter(({ figure }) => digits(figure) === digits(match[1]!))).filter((same) => same.length);
+		// With one figure that fits, the label may belong to that one alone.
+		const wrong = known.every((same) => same.every(({ heading }) => ADJUSTED.test(heading) !== Boolean(labels[0]![1])));
+		return known.length && wrong ? [part.slice(labels[0]!.index).trim().slice(0, 80)] : [];
 	});
 }
 

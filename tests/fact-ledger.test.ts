@@ -9,6 +9,7 @@ import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, r
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -862,4 +863,13 @@ test("growth that sped up or slowed must fit the rates of the years named", () =
 	assert.equal(speedWithoutRates("Walmart prints 4.2% and 4.4%. Comparable-sales growth decelerated at both companies; e-commerce keeps expanding (+21%, +20%).").length, 1);
 	assert.equal(speedWithoutRates("Sales growth slowed (+8.1% → +5.0%).").length, 0);
 	assert.equal(speedWithoutRates("Speculative decoding accelerated inference.").length, 0);
+});
+
+test("a label before a list of figures is compared with their columns", () => {
+	const columns = [["8.2%", ""], ["6.6%", " Adjusted*"], ["8.4%", ""], ["6.7%", " Adjusted*"], ["20.9%", ""], ["20.7%", " Adjusted*"]].map(([figure, end]) => ({ figure: figure!, heading: `52 Weeks${end}` }));
+	assert.equal(swappedLabels("Comparable sales (52 weeks, adjusted ex-gas/FX): U.S. 8.2%, Total Company 8.4%; unadjusted U.S. 6.6% and digital 20.7%.", columns).length, 2);
+	assert.deepEqual(swappedLabels("Comparable sales, unadjusted: U.S. 8.2%, total 8.4%; adjusted: U.S. 6.6%.", columns), []);
+	assert.deepEqual(swappedLabels("Total unadjusted 8.4%, adjusted 6.6%; U.S. unadjusted 8.2%, adjusted 6.6%.", columns), []);
+	assert.deepEqual(swappedLabels("Adjusted, sales grew 6.6%, less than the 8.4% headline.", columns), []);
+	assert.deepEqual(swappedLabels("Adjusted EPS rose while sales grew 8.4%.", columns), []);
 });
