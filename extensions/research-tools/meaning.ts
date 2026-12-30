@@ -112,11 +112,24 @@ export function speedWithoutRates(sentence: string): string[] {
 	});
 }
 
+const AHEAD = /\b(?:outgrew|outgrows|outpaced|outpaces|outperformed|outperforms|(?:grew|growing|grows) (?:much |far |clearly )?faster(?: than)?)\b/gi;
+const COMPARED = /([+−-]?\d+(?:\.\d+)?)(?:\s?[–-]\s?(\d+(?:\.\d+)?))?\s?%[^%;()→]{0,30}?\b(?:vs\.?|versus|against|compared (?:with|to))\s[^%;()→\d]{0,30}?([+−-]?\d+(?:\.\d+)?)(?:\s?[–-]\s?\d+(?:\.\d+)?)?\s?%/gi;
+
+/** "Bolt outgrew Nut on online sales (+20.9% vs roughly +24–27%)": the one named first is the one that is said to be ahead. */
+function wrongLeads(text: string): string[] {
+	if (/^\s*\|/.test(text)) return [];
+	const number = (figure: string) => Number(figure.replace("−", "-"));
+	return [...text.matchAll(AHEAD)].flatMap((word) => {
+		const rest = text.slice(word.index!), end = /;(?![^(]*\))|\b(?:while|but|whereas|although|however|except)\b|[.!?]\s+(?=[A-Z])/i.exec(rest)?.index ?? rest.length;
+		return [...rest.slice(0, end).matchAll(COMPARED)].filter((pair) => number(pair[2] ?? pair[1]!) < number(pair[3]!)).map((pair) => `"${word[0]}" with ${pair[0].trim()}`);
+	});
+}
+
 /** "Accelerated (7.6% → 6.6%)": the direction word that stands last before a pair of figures contradicts the pair. */
 export function wrongDirections(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), words = [...text.matchAll(new RegExp(`\\b(?:(${UP})|(${DOWN}))\\b`, "gi"))];
 	const value = (sign: string, digits: string) => Number(digits.replace(/,/g, "")) * (/[−-]/.test(sign) ? -1 : 1);
-	return [...wrongSpeeds(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
+	return [...wrongSpeeds(text), ...wrongLeads(text), ...[...text.matchAll(PAIR)].flatMap((pair) => {
 		const word = words.filter((item) => item.index! < pair.index!).at(-1);
 		if (!word || /^\s*\|/.test(text)) return [];
 		// Work that "accelerated" from 10 to 2 hours took less time. Only a rate rises with its speed.

@@ -900,3 +900,10 @@ test("a prior year is not guessed from a table that lost its columns", () => {
 	assert.equal(guessedYear("Sales rose 8.2%, after 7.2% last year", "Sales rose 8.2%, compared with 7.2% last year", []), undefined);
 	assert.equal(guessedYear("U.S. 8.2%, prior year 7.2%", flat, [{ figure: "7.2%", heading: "2025" }]), undefined);
 });
+
+test("the one said to be ahead has the higher rate", () => {
+	assert.deepEqual(wrongDirections("Bolt outgrew Nut on net sales (+10.1% vs +4.7%) and on online sales (+20.9% vs roughly +24–27% in Q4), while Nut earns more."), ['"outgrew" with +20.9% vs roughly +24–27%']);
+	assert.deepEqual(wrongDirections("Bolt outgrew Nut on net sales (+10.1% vs +4.7%), but Nut led online (+20.9% vs +24%)."), []);
+	assert.deepEqual(wrongDirections("Bolt grew faster than Nut (8–10% vs 4.7%)."), []);
+	assert.deepEqual(wrongDirections("Bolt outgrew Nut. Fees rose 11% vs 15.8%."), []);
+});
