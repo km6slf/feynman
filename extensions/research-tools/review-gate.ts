@@ -36,11 +36,22 @@ function rowsUnder(review: string, title: RegExp): string[] {
 	return (to < 0 ? rest : rest.slice(0, to)).filter((line) => /^\s*(?:\||[-*]\s|\d+\.\s)/.test(line) && !/^\s*\|[\s:|-]+\|?\s*$/.test(line)).slice(0);
 }
 
+/** Rows of the coverage table that answer a question about full years with figures of one quarter, and do not say that the year is missing. */
+function quarterForYear(review: string): string[] {
+	return rowsUnder(review, /question coverage/i).filter((row) => {
+		const cells = row.split("|").map((cell) => cell.trim()).filter(Boolean), figure = cells.at(-1) ?? "", period = cells.slice(0, -1).join(" ");
+		return cells.length > 2 && /\b(?:FY\s?\d{2,4}|fiscal|(?:19|20)\d\d)\b/i.test(period) && !/\bQ[1-4]\b|quarter/i.test(period)
+			&& /^[^\d]{0,20}(?:Q[1-4]\b|\w+ quarter\b)/i.test(figure) && !/\b(?:full|annual|yearly|year|fiscal|FY\s?\d{2,4}|10-K|5[23][- ]w)/i.test(figure) && !/missing/i.test(figure);
+	});
+}
+
 /** What the review leaves out. A table needs a row below its header. */
 export function reviewGaps(review: string, judgments: Judgment[], hasQuestion: boolean): string[] {
 	const gaps: string[] = [], said = review.toLowerCase();
 	const filled = (title: RegExp) => { const rows = rowsUnder(review, title); return rows.length > (rows[0]?.trim().startsWith("|") ? 1 : 0); };
 	if (hasQuestion && !filled(/question coverage/i)) gaps.push("`## Question coverage`: a table with every item, subject and period of the user's question, and the figure in the text or MISSING.");
+	const quarters = hasQuestion ? quarterForYear(review) : [];
+	if (quarters.length) gaps.push(`\`## Question coverage\`: these rows answer a question about full years with one quarter. Search the annual report of the company for the full year, also for an amount in dollars for each year. Write the full-year figure and its source, or "full year: MISSING" and a question under \`## Research gaps\`:\n${quarters.map((row) => `  ${row.trim().slice(0, 300)}`).join("\n")}`);
 	if (!judgments.length) return gaps;
 	// One word that the review leaves out of an otherwise judged sentence is no reason for another round.
 	const open = filled(/judg(?:e)?ments checked/i) ? judgments.filter(({ words }) => { const open = words.filter((word) => !new RegExp(`\\b${word}\\b`).test(said)).length; return open === words.length || open > 1; }) : judgments;

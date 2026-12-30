@@ -9,6 +9,7 @@ import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFact
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
@@ -693,4 +694,12 @@ test("a release without an opened annual report of the same company is named", (
 	assert.deepEqual(annualReportsNotOpened(releases, [report("https://www.sec.gov/Archives/edgar/data/909832/x/bolt.htm", "Bolt annual report on Form 10-K")]), ["Press release"]);
 	assert.deepEqual(annualReportsNotOpened(releases, [report("https://www.sec.gov/Archives/edgar/data/104169/x/f.htm", "Annual report on Form 10-K")]), []);
 	assert.deepEqual(annualReportsNotOpened(releases, [report("https://example.org/f.pdf", "ACME Inc. Form 10-K")]), []);
+});
+
+test("a review may not answer a question about full years with one quarter", () => {
+	const gaps = (period: string, figure: string) => reviewGaps(`## Question coverage\n\n| Item | Subject | Period | Figure in the text |\n|---|---|---|---|\n| E-commerce | Bolt | ${period} | ${figure} |\n`, [], true);
+	assert.match(gaps("FY2025–FY2026", "Q4 global +16%→+24%; U.S. +20%→+27%").join(), /one quarter[\s\S]*Q4 global/);
+	assert.deepEqual(gaps("FY2025–FY2026", "Q4 global +24%; full year: MISSING"), []);
+	assert.deepEqual(gaps("FY2025–FY2026", "$79.3B→$99.6B (+25.6%); Q4 +27%"), []);
+	assert.deepEqual(gaps("Q4 FY2026", "Q4 global +24%"), []);
 });
