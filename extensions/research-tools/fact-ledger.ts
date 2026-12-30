@@ -13,7 +13,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
-import { contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -486,12 +486,18 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			}
 			// Shown once: the agent decides whether a passage answers the question.
 			const sources = new Set([...facts.values()].map((fact) => sourceKey(fact.source)));
-			const pages = () => storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => sources.has(sourceKey(url)));
+			const opened = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).map((page) => [`${sourceKey(page.url)} ${page.content.length}`, page])).values()];
+			const pages = () => opened.filter(({ url }) => sources.has(sourceKey(url)));
 			// Also for claims whose searches were run: they may have been run in a document that does not have the figure.
-			const statedInSources = check.absences.length ? contradictionsOf(check.absences, savedQuantities(facts), pages(), quantities) : [];
+			// Every opened page counts: a filing that was read without saving a fact is where the figure tends to be.
+			const statedInSources = check.absences.length ? contradictionsOf(check.absences, savedQuantities(facts), opened, quantities) : [];
+			const noAnnualReport = check.absences.length ? annualReportsNotOpened([...facts.values()], opened) : [];
+			// Held once: some companies publish no annual report.
+			const unread = ok && params.output && !held ? noAnnualReport.filter((title) => !shownLeftOut.has(title)) : [];
+			for (const title of unread) shownLeftOut.add(title);
 			const leftOut = ok && params.output && !held ? [...statedInSources, ...figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities)].filter(({ passage }) => !shownLeftOut.has(passage)) : [];
 			for (const { passage } of leftOut) shownLeftOut.add(passage);
-			const rendered = ok && params.output && !held && !leftOut.length ? renderReport(markdown, facts) : undefined;
+			const rendered = ok && params.output && !held && !leftOut.length && !unread.length ? renderReport(markdown, facts) : undefined;
 			// A source that exists may not vanish between the draft and the report. An agent can ignore a hint, so nothing is written until it is back.
 			let lost: { entry: string; foundTitle: string }[] = [];
 			if (rendered) {
@@ -514,12 +520,13 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				ok, factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
+				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
 				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
 				...(lost.length ? { droppedButReal: { action: "Nothing was written yet. The draft listed these sources, this check found that they exist, and the report no longer lists them. Not having opened a source is no reason to remove it. Open each one, restore what the draft said about it if the source supports that, and save a fact for each figure. If you only confirm that it exists, list it with its title and link under `## Also mentioned`. Then run this tool with output again.", sources: lost } } : {}),
-				...(params.output ? { written: ok && !held && !leftOut.length && !lost.length ? written : `Nothing was written. ${lost.length ? "Look at droppedButReal first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
+				...(params.output ? { written: ok && !held && !leftOut.length && !unread.length && !lost.length ? written : `Nothing was written. ${lost.length ? "Look at droppedButReal first." : unread.length ? "Look at annualReportNotOpened first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",

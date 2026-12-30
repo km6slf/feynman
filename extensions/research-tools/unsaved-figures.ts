@@ -45,7 +45,7 @@ export function topicsOf(statement: string): string[] {
 	const what = row?.[1] ?? /\b(?:reports?|discloses?|publish(?:es)?|provides?|gives?|states?)\s+no\s+([^.,;:|([]+)/i.exec(said)?.[1]
 		?? /(?:\bnot|n't)\s+(?:\w+\s+)?(?:disclose|report|publish|state|break out)\s+([^.,;:|([]+)/i.exec(said)?.[1]
 		?? /([^.;|()]+?):?\s+(?:(?:is|are|was|were)\s+)?(?:not|never)\b/i.exec(said)?.[1] ?? "";
-	const text = what.replace(/\[[^\]]*\]|["“][^"”]*["”]|\([^)]*\)/g, " , ").replace(/\*+/g, "").toLowerCase();
+	const text = what.replace(/\[[^\]]*\]|["“][^"”]*["”]|\([^)]*\)/g, " , ").replace(/\*+/g, "").toLowerCase().replace(/\becommerce\b/g, "e-commerce");
 	const topics = new Set<string>();
 	for (const part of text.split(/[^a-z\s'’-]+/)) {
 		const words = part.trim().split(/\s+/).filter(Boolean);
@@ -63,3 +63,27 @@ export const contradictionsOf = (statements: string[], saved: Quantity[], pages:
 	[...new Set(statements.flatMap(topicsOf))].map((topic) => passagesAbout([topic], saved, pages, read).slice(0, 2)).flatMap((found) => found.map((item, rank) => ({ ...item, rank })))
 		.sort((left, right) => left.rank - right.rank).map(({ source, passage }) => ({ source, passage }))
 		.filter(({ passage }, index, all) => all.findIndex((other) => other.passage === passage) === index).slice(0, 6);
+
+const RELEASE = /earnings?[\s_+-]*release|press release|operating results|\b8-K\b|ex-?99|quarterly results/i;
+const ANNUAL = /\bannual report\b|\b(?:form )?(?:10|20|40)-[KF]\b/i;
+type Page = { url: string; title?: string; content: string };
+/** The number that the SEC gives a company, from a path such as /data/104169/ or a filing number such as 0000104169-26-000032. */
+const filer = (url: string) => (/\/data\/0*(\d{4,10})\//.exec(url) ?? /\b0*(\d{4,10})-\d\d-\d{6}\b/.exec(url))?.[1];
+
+/**
+ * Releases of companies whose annual report nobody opened. "Not disclosed" after a search of a release says little:
+ * the annual report gives the yearly figures by segment that a release leaves out.
+ */
+export function annualReportsNotOpened(sources: { source: string; title?: string }[], opened: Page[]): string[] {
+	const annual = opened.map((page) => ({ page, start: `${page.title ?? ""} ${page.url} ${withoutTags(page.content.slice(0, 20_000)).slice(0, 6000)}` }))
+		.filter(({ page, start }) => ANNUAL.test(start) && !RELEASE.test(`${page.title ?? ""} ${page.url}`) && page.content.length > 20_000);
+	const missing = new Map<string, string>();
+	for (const { source, title = "" } of sources) {
+		if (!RELEASE.test(`${title} ${source}`) || !/^https?:/.test(source)) continue;
+		const host = new URL(source).hostname.split(".").at(-2)!, name = (host === "sec" ? /[A-Z][\w&'’-]{2,}/.exec(title)?.[0] : host)?.toLowerCase(), id = filer(source);
+		if (!name && !id) continue;
+		if (annual.some(({ page, start }) => id && filer(page.url) === id || name && start.toLowerCase().includes(name))) continue;
+		missing.set(id ?? name!, title || source);
+	}
+	return [...missing.values()];
+}

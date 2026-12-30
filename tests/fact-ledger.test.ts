@@ -9,7 +9,7 @@ import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFact
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
-import { contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
@@ -324,7 +324,7 @@ test("the address decides the source type where it can, and FY2025 in a title ma
 
 test("a claim that only one side has something needs a search in the other side's source", () => {
 	const flagged = (text: string, searched: string[] = []) => checkDraft(text, new Map(), new Set(searched)).problems.exclusiveClaims.length;
-	for (const text of ["Both disclose tariff risk; Acme additionally discloses labor risk.", "Only Acme reports labor risk.", "Unlike Bolt, Acme faces labor risk."]) assert.equal(flagged(text), 1, text);
+	for (const text of ["Both disclose tariff risk; Acme additionally discloses labor risk.", "Only Acme reports labor risk.", "Acme additionally quantifies its dependence on one state.", "Unlike Bolt, Acme faces labor risk."]) assert.equal(flagged(text), 1, text);
 	for (const text of ["Additionally, Acme discloses labor risk.", "Both disclose labor risk.", "Acme only recently reported labor risk."]) assert.equal(flagged(text), 0, text);
 	const named = 'Acme additionally discloses labor risk (searched for "employees" in the report of Bolt).';
 	assert.equal(flagged(named), 1);
@@ -665,4 +665,30 @@ test("a source named beside a fact from another source is reported", () => {
 	const pav = new Map([["F111111", { claim: "PAVs are 8% better", quote: "8% better", source: "https://arxiv.org/abs/2410.08146" }], ["F222222", { claim: "x", quote: "x", authors: ["Amrith Setlur"], source: "https://example.org/other" }]]);
 	assert.deepEqual(foreignSources("Verifiers help (Setlur et al. [F111111]).", pav, ["19. Setlur et al. Rewarding Progress. https://arxiv.org/abs/2410.08146"]), []);
 	assert.deepEqual(names("Gains flatten (Leal [F222222]; Nature 2025 [F111111]; release figure [F111111]; unknown name [F111111])."), []);
+});
+
+test("a filing that was read without saving a fact still contradicts not disclosed", async () => {
+	const tools = new Map<string, { execute: (...args: unknown[]) => Promise<{ details: Record<string, unknown> }> }>(), before = process.env.PI_WEB_ACCESS_CACHE_ROOT;
+	registerFactLedgerTools({ on() {}, registerTool(tool: { name: string }) { tools.set(tool.name, tool as never); } } as never);
+	const cwd = mkdtempSync(join(tmpdir(), "unread-")), release = "https://www.sec.gov/Archives/edgar/data/104169/000010416926000032/earningsrelease.htm";
+	mkdirSync(join(cwd, "web-search-cache"));
+	process.env.PI_WEB_ACCESS_CACHE_ROOT = cwd;
+	try {
+		const saved = fact(save(opened(page(release, "Acme net sales were $706.4 billion.")), "Acme net sales were $706.4 billion", "Acme net sales were $706.4 billion.", release));
+		writeFileSync(join(cwd, "facts.jsonl"), `${JSON.stringify(saved)}\n`);
+		writeFileSync(join(cwd, "t-cited.md"), `# T\n\nAcme net sales were $706.4 billion [${saved.id}]. Acme does not disclose full-year eCommerce sales (searched for "eCommerce", "online").\n`);
+		const check = async () => (await tools.get("feynman_fact_check")!.execute("1", { path: "t-cited.md", ledger: "facts.jsonl" }, undefined, undefined, { cwd })).details;
+		assert.equal((await check()).statedInSources, undefined);
+		writeFileSync(join(cwd, "web-search-cache", "a1.json"), JSON.stringify({ urls: [{ url: "https://stock.example.com/0000104169-26-000055.pdf", title: "10-K", content: "Of total net sales, approximately $99.6 billion, $79.3 billion and $65.4 billion related to eCommerce for fiscal 2026, 2025 and 2024, respectively." }] }));
+		assert.match(JSON.stringify((await check()).statedInSources), /99\.6 billion/);
+	} finally { if (before === undefined) delete process.env.PI_WEB_ACCESS_CACHE_ROOT; else process.env.PI_WEB_ACCESS_CACHE_ROOT = before; }
+});
+
+test("a release without an opened annual report of the same company is named", () => {
+	const releases = [{ source: "https://stock.acme.com/content/0000104169-26-000032/earningsreleasefy26q4.htm", title: "Press release" }, { source: "https://arxiv.org/abs/2408.03314", title: "Scaling" }];
+	const report = (url: string, start: string) => ({ url, title: "", content: `${start} ${"text ".repeat(5000)}` });
+	assert.deepEqual(annualReportsNotOpened(releases, []), ["Press release"]);
+	assert.deepEqual(annualReportsNotOpened(releases, [report("https://www.sec.gov/Archives/edgar/data/909832/x/bolt.htm", "Bolt annual report on Form 10-K")]), ["Press release"]);
+	assert.deepEqual(annualReportsNotOpened(releases, [report("https://www.sec.gov/Archives/edgar/data/104169/x/f.htm", "Annual report on Form 10-K")]), []);
+	assert.deepEqual(annualReportsNotOpened(releases, [report("https://example.org/f.pdf", "ACME Inc. Form 10-K")]), []);
 });
