@@ -118,7 +118,10 @@ export function mixedBases(sentence: string, facts: Map<string, Cited & { claim:
 }
 
 const TELLS = "(?:discloses?|reports?|quantif(?:y|ies)|highlights?|notes?|describes?|details?|emphasi[sz]es?|stresses|identif(?:y|ies)|breaks? out|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|has|have)";
-const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,`, "u");
+const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b`, "u");
 
-/** "Walmart additionally discloses labor risk" also says that the other company does not, which its report may contradict. */
+/**
+ * "Both name inflation; Costco flags privacy; Walmart flags AI" reads as if only Walmart named AI.
+ * "Walmart additionally discloses labor risk" also says that the other company does not, which its report may contradict.
+ */
 export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));

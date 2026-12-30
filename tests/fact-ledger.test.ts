@@ -325,7 +325,7 @@ test("the address decides the source type where it can, and FY2025 in a title ma
 
 test("a claim that only one side has something needs a search in the other side's source", () => {
 	const flagged = (text: string, searched: string[] = []) => checkDraft(text, new Map(), new Set(searched)).problems.exclusiveClaims.length;
-	for (const text of ["Both disclose tariff risk; Acme additionally discloses labor risk.", "Only Acme reports labor risk.", "Acme additionally quantifies its dependence on one state.", "Unlike Bolt, Acme faces labor risk."]) assert.equal(flagged(text), 1, text);
+	for (const text of ["Both disclose tariff risk; Acme additionally discloses labor risk.", "Only Acme reports labor risk.", "Both disclose inflation; Bolt flags privacy; Acme flags AI competition.", "Acme additionally quantifies its dependence on one state.", "Unlike Bolt, Acme faces labor risk."]) assert.equal(flagged(text), 1, text);
 	for (const text of ["Additionally, Acme discloses labor risk.", "Both disclose labor risk.", "Acme only recently reported labor risk."]) assert.equal(flagged(text), 0, text);
 	const named = 'Acme additionally discloses labor risk (searched for "employees" in the report of Bolt).';
 	assert.equal(flagged(named), 1);
