@@ -681,6 +681,8 @@ test("a filing that was read without saving a fact still contradicts not disclos
 		assert.equal((await check()).statedInSources, undefined);
 		writeFileSync(join(cwd, "web-search-cache", "a1.json"), JSON.stringify({ urls: [{ url: "https://stock.example.com/0000104169-26-000055.pdf", title: "10-K", content: "Of total net sales, approximately $99.6 billion, $79.3 billion and $65.4 billion related to eCommerce for fiscal 2026, 2025 and 2024, respectively." }] }));
 		assert.match(JSON.stringify((await check()).statedInSources), /99\.6 billion/);
+		writeFileSync(join(cwd, "t-cited.md"), `# T\n\nAcme net sales were $706.4 billion [${saved.id}]. Acme releases show only Q4 global eCommerce growth.\n`);
+		assert.match(JSON.stringify((await check()).statedInSources), /99\.6 billion/);
 	} finally { if (before === undefined) delete process.env.PI_WEB_ACCESS_CACHE_ROOT; else process.env.PI_WEB_ACCESS_CACHE_ROOT = before; }
 });
 

@@ -44,6 +44,8 @@ export function topicsOf(statement: string): string[] {
 	const row = /^\s*\|([^|]*)\|/.exec(statement), said = statement.replace(/\*+/g, "").replace(/^[-•\s]+/, "");
 	const what = row?.[1] ?? /\b(?:reports?|discloses?|publish(?:es)?|provides?|gives?|states?)\s+no\s+([^.,;:|([]+)/i.exec(said)?.[1]
 		?? /(?:\bnot|n't)\s+(?:\w+\s+)?(?:disclose|report|publish|state|break out)\s+([^.,;:|([]+)/i.exec(said)?.[1]
+		?? /\b(?:shows?|gives?|discloses?|provides?|states?|includes?|contains?)\s+only\s+([^.,;:|([]+)/i.exec(said)?.[1]
+		?? /\bonly\s+((?:the\s+)?(?:Q[1-4]|quarterly|segment)\b[^.,;:|([]+)/i.exec(said)?.[1]
 		?? /([^.;|()]+?):?\s+(?:(?:is|are|was|were)\s+)?(?:not|never)\b/i.exec(said)?.[1] ?? "";
 	const text = what.replace(/\[[^\]]*\]|["“][^"”]*["”]|\([^)]*\)/g, " , ").replace(/\*+/g, "").toLowerCase().replace(/\becommerce\b/g, "e-commerce");
 	const topics = new Set<string>();
