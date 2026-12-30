@@ -198,6 +198,8 @@ export function wrongDivisions(markdown: string): string[] {
 		const [whole, above, first, below, second, stated] = match, step = 10 ** -(stated!.split(".")[1]?.length ?? 0);
 		if (unit(first) !== unit(second) || !number(below!)) return [];
 		const percent = (number(above!) / number(below!)) * 100;
-		return Math.abs(percent - number(stated!)) <= 1.01 * step ? [] : [`${whole.replace(/\s+/g, " ")} is wrong: the result is ${percent.toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
+		// Rounded inputs such as 4.4 / 3.8 leave the last digit open. Exact ones do not.
+		const exact = [above!, below!].every((figure) => figure.replace(/\D/g, "").length >= 5);
+		return Math.abs(percent - number(stated!)) <= (exact ? 0.51 : 1.01) * step ? [] : [`${whole.replace(/\s+/g, " ")} is wrong: the result is ${percent.toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
 	}))];
 }

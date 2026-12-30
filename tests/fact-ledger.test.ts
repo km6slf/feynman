@@ -147,6 +147,10 @@ test("a division with a wrong result is reported when the notes are written", as
 	writeFileSync(join(drafts, "deal-research-bolt.md"), "- Margin: 11,685 / 303,154 = **38.6%**; $10.383B / $269.912B = 3.85%; 5,907 ÷ 5,323 − 1 = 11.0%; $4.4B / $680,985M = 0.6%.");
 	assert.deepEqual(await wrongResults(cwd, "cat > outputs/.drafts/deal-research-bolt.md"), [{ name: "deal-research-bolt.md", wrong: ["11,685 / 303,154 = 38.6% is wrong: the result is 3.85%"] }]);
 	assert.deepEqual(await wrongResults(cwd, "ls"), []);
+	writeFileSync(join(drafts, "deal-draft.md"), "FY2026 11,685 ÷ 303,154 = 3.86%, FY2025 10,383 ÷ 269,912 = 3.85%, and 4.4 / 713.2 = 0.6%.");
+	assert.deepEqual((await wrongResults(cwd, "deal-draft.md"))[0]?.wrong, ["11,685 ÷ 303,154 = 3.86% is wrong: the result is 3.85%"]);
+	const absent = (text: string) => checkDraft(text, new Map(), new Set()).problems.claimsOfAbsence.length;
+	assert.deepEqual(["Stock-price risk is not found in the parts read [evidence].", "The DOI was not found in Crossref."].map(absent), [1, 0]);
 	assert.deepEqual(await wrongResults(join(cwd, "missing"), "deal-research-bolt.md"), []);
 });
 
