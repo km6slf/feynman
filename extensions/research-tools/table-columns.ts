@@ -107,7 +107,7 @@ function lostItsColumns(text: string): boolean {
 }
 
 const PERIOD = "(?:\\d+[- ](?:Weeks?|Months?)|(?:First|Second|Third|Fourth) Quarter|Fiscal Year|Quarter|Year)(?: Ended)?";
-const PAIRED_HEADINGS = new RegExp(`((?:${PERIOD}\\s+){2,})((?:Adjusted\\*{0,2}\\s+)+)`, "gi");
+const PAIRED_HEADINGS = new RegExp(`((?:${PERIOD}\\s+){2,})((?:Adjusted[\\\\*]{0,4}\\s+)+)`, "gi");
 const PERCENT = "[(+−–-]?\\d[\\d.,]*\\s?%\\)?";
 
 /**
@@ -121,7 +121,7 @@ export function pairedColumns(page: string, start: number, end: number): Column[
 		const periods = [...match[1]!.matchAll(new RegExp(PERIOD, "gi"))].map(([period]) => period), adjusted = match[2]!.match(/adjusted/gi)!.length;
 		const fits = periods.length === 2 * adjusted && periods.every((period, index) => index % 2 === 0 ? periods[index + 1]?.toLowerCase() === period.toLowerCase() : periods[index + 1]?.toLowerCase() !== period.toLowerCase());
 		if (!fits) return [];
-		const found: Column[] = [], row = new RegExp(`\\s*[A-Z][\\p{L}.&'’/ -]*?\\s+((?:${PERCENT}\\s*){${periods.length}})(?!\\s*${PERCENT})`, "uy");
+		const found: Column[] = [], row = new RegExp(`[\\s….]*[A-Z][\\p{L}.&'’/ -]*?\\s+((?:${PERCENT}\\s*){${periods.length}})(?!\\s*${PERCENT})`, "uy");
 		row.lastIndex = match.index + match[0].length;
 		for (let line = row.exec(text); line; line = row.exec(text)) {
 			// Only rows that the quote covers.

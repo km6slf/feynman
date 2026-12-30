@@ -368,6 +368,9 @@ test("a copied table that names each period twice gets its columns back", () => 
 	assert.deepEqual([swappedLabels("Total 8.4% reported / 6.6% adjusted", total), swappedLabels("Total 6.6% reported", total)], [[], ["6.6% reported"]]);
 	assert.equal(guessedYear("Prior-year total 6.7%", table, total), "Prior-year");
 	assert.deepEqual(unconfirmedColumns("It rose 8.4% reported.", [{ id: "F1a2b3c", quote: table }]), []);
+	// As a page has it in Markdown, and as an agent shortens the quote.
+	assert.equal(pairedColumns(table.replaceAll("*", "\\*"), 0, table.length).length, 12);
+	assert.equal(pairedColumns(table.replace(/U\.S\..*(?=Total)/, "… "), 0, table.length).length, 4);
 	// One heading or one figure too few: nothing is assigned.
 	assert.deepEqual([table.replace("Adjusted* ", ""), table.replace("52 Weeks 52 Weeks", "52 Weeks 12 Weeks"), table.replace(/ 7\.2%| \(6\.2%\)| 6\.7%/g, "")].map((text) => pairedColumns(text, 0, text.length).length), [0, 0, 0]);
 	assert.deepEqual(["Growth (8.4%) could not be verified and is omitted.", "The figures were omitted as unverified.", "The company omitted the dividend of $1."].map((text) => omittedFigures(text).length), [1, 1, 0]);
