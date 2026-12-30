@@ -442,6 +442,9 @@ export async function wrongResults(cwd: string, command: string): Promise<{ name
 	return texts.filter(({ wrong }) => wrong.length);
 }
 
+/** Lookups in a row after which an agent is asked to write down its corrections. */
+const LOOKUPS = 6;
+
 const REMOVED_ADDRESS = "(address removed: not opened or found in this run)";
 
 /** Addresses in a provenance file that occur in no source, note, plan or fetch of the run are inventions; they are taken out. */
@@ -470,7 +473,15 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const shownLeftOut = new Set<string>();
 	const lostHeld = new Map<string, number>();
 	const lastChecked = new Map<string, string>(), withIds = new Map<string, string>();
+	let openText: { path: string; text: string } | undefined;
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
+	let lookups = 0;
+	pi.on("tool_result", async (event) => {
+		if (!/^(?:web_search|fetch_content|get_search_content)$/.test(event.toolName) || !openText) return undefined;
+		const { path, text } = openText, now = await readFile(path, "utf8").catch(() => text);
+		if (now !== text) { openText = { path, text: now }; lookups = 0; return undefined; }
+		return ++lookups % LOOKUPS ? undefined : { content: [...event.content, { type: "text" as const, text: `[Feynman] ${lookups} lookups in a row without a change to ${path}, which had open problems at the last check. What you have found is lost when this session is summarized. Before you open anything else, save the facts you have and correct the text with them, then go on with the rest.` }] };
+	});
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
 		const moved = await returnUncheckedReports(ctx.cwd).catch(() => []);
@@ -543,6 +554,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
 			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
+			// The draft stays as it is: the verifier corrects its copy.
+			const working = at(ctx?.cwd, params.path).replace(/-draft\.md$/, "-cited.md");
+			openText = ok ? undefined : { path: working, text: working === at(ctx?.cwd, params.path) ? markdown : await readFile(working, "utf8").catch(() => markdown) };
+			lookups = 0;
 			if (markdown.search(FACT_TAG) >= 0) withIds.set(at(ctx?.cwd, params.path), markdown);
 			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");

@@ -530,6 +530,12 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	writeFileSync(join(dir, "d-draft.md"), "It reaches 96.4%.\n");
 	assert.match(String((await run("feynman_fact_check", { path: "d-draft.md", ledger })).firstStep), /cp d-draft\.md d-cited\.md/);
 	assert.match(String((await run("feynman_fact_check", { path: "d.md", ledger })).textUnchanged), /has not changed since your last check.*a few lines at a time/);
+	// Lookup after lookup without a correction: the sixth reminds the agent, and a change to the text starts the count again.
+	const lookup = async () => (await hook({ toolName: "web_search", input: {}, content: [] })).flatMap((reply) => reply!.content).filter(({ text }) => /lookups in a row/.test(text)).length;
+	const lookUp = async (times: number) => { const reminders: number[] = []; for (let at = 0; at < times; at++) reminders.push(await lookup()); return reminders; };
+	assert.deepEqual(await lookUp(6), [0, 0, 0, 0, 0, 1]);
+	writeFileSync(join(dir, "d.md"), "It reaches 96.4 percent.\n");
+	assert.deepEqual(await lookUp(7), [0, 0, 0, 0, 0, 0, 1]);
 	const result = await run("feynman_fact_save", { ledger, facts: [{ claim: "Oracle@N reaches 96.4%", quote: oracle, source: PAPER }, { claim: "It reaches 99.1%", quote: oracle, source: PAPER }] });
 	const [saved] = result.saved as { id: string }[];
 	assert.equal((result.rejected as unknown[]).length, 1);
