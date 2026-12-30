@@ -13,7 +13,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, editingNotes, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
-import { annualReportsNotOpened, contradictionsOf, figuresLeftOut } from "./unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -217,7 +217,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
 		return { terms, notSearched: terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done))) };
 	};
-	const absences: string[] = [], claimsOfAbsence: Problem[] = [], exclusiveClaims: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
+	const absences: string[] = [], absent: Problem[] = [], claimsOfAbsence: Problem[] = [], exclusiveClaims: Problem[] = [], swapped: Problem[] = [], wrongSubjects: Problem[] = [], wrongMeanings: Problem[] = [], ledgerText = textOfLedger(facts);
 	const unknownFacts: Problem[] = [], figuresWithoutFact: Problem[] = [], figuresNotInFact: Problem[] = [], recalculated: Problem[] = [], labelled: Problem[] = [], untagged: Problem[] = [];
 	const used = new Set<string>(), unrepeated = new Set<number>();
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
@@ -236,6 +236,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			const spoken = sentence.replace(/\*+/g, "");
 			if (ABSENCE.test(spoken) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(spoken)) && !/\bderived\b/i.test(sentence)) {
 				absences.push(sentence.trim());
+				absent.push({ ...row, text: sentence.trim() });
 				const { terms, notSearched } = searchesNamed(sentence);
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
@@ -272,6 +273,13 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				(ids.length ? figuresNotInFact : figuresWithoutFact).push({ ...row, figures: missing, ...(ids.length ? { ids } : {}), ...(savedAs.length ? { savedAs } : {}) });
 			} else if (!ids.length && sentence.replace(/[^\p{L}]/gu, "").length > 40 && !/^\s*\|/.test(sentence)) untagged.push(row);
 		}
+	}
+	// An agent can save the figure and still leave "not disclosed" in the text, also with a list of searches.
+	for (const row of absent) {
+		const savedAs = factsAgainst(row.text, [...facts.values()].filter(({ id }) => !used.has(id)), quantities).map(({ id }) => id);
+		if (!savedAs.length) continue;
+		const known = claimsOfAbsence.find((item) => item.line === row.line && row.text.startsWith(item.text));
+		if (known) known.savedAs = savedAs; else claimsOfAbsence.push({ ...row, text: row.text.slice(0, 300), savedAs });
 	}
 	// A number that is wrong where its inputs are cited is also wrong where it is only repeated.
 	const wrong = new Map(recalculated.flatMap(({ calculations }) => calculations!.filter(({ status }) => status === "wrong").map((item) => [item.figure, item] as const)));
@@ -538,7 +546,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is. If the name is a source, the cited fact comes from another one: remove the name or cite a fact from that source.",
 					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, two measures under one name, or a fiscal year other than the one that the cited fact gives. Companies name their own fiscal years: use the name from the filing everywhere, also in the text around the figure. If the source does give the figure for the year you wrote, save a fact that says so and cite it. Correct the words, or describe each pair on its own.",
 					"exclusiveClaims: \"additionally discloses\", \"unlike\", \"only X has\" or \"both name A; X flags B; Y flags C\" also says that the other side does not have it. Search the other side's main source for each thing named. If it is there, say that both have it. Otherwise add (searched for \"term\") with the terms you searched for in that source.",
-					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
+					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search. savedAs lists facts in the ledger that do state it and that the text does not use: correct the sentence and cite them. A list of searches is not enough then.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),
 			});

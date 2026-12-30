@@ -750,3 +750,14 @@ test("a formula may use the result of an earlier one", () => {
 	assert.equal(last?.result?.toFixed(4), "0.2445");
 	assert.equal(formulas("99.6 + 35.8 = 139.4; 139.4 ÷ 79.3", inputs)[1]?.result, undefined);
 });
+
+test("a list of searches does not excuse \"not disclosed\" when a saved fact states the amount", () => {
+	const add = (id: string, claim: string): [string, Fact] => [id, { id, claim, quote: claim, source: "https://example.com/10-k", title: "Annual report" } as Fact];
+	const facts = new Map([add("F0dbd67", "Bolt membership fee revenue was $4.4 billion in fiscal 2026."), add("F000001", "Acme membership fee revenue was $5.9 billion in fiscal 2026."), add("F000002", "Bolt net sales were $706 billion in fiscal 2026.")]);
+	const searches = new Set(["membership fee income", "membership and other income"]);
+	const absent = (text: string) => checkDraft(text, facts, searches).problems.claimsOfAbsence as { savedAs?: string[] }[];
+	const claim = '- Bolt: no single "membership fee income" line is disclosed (not found; searched for "membership fee income", "membership and other income").';
+	assert.deepEqual(absent(claim).map(({ savedAs }) => savedAs), [["F0dbd67"]]);
+	assert.deepEqual(absent(`${claim}\n\nMembership fee revenue was $4.4 billion [F0dbd67].`), []);
+	assert.deepEqual(absent('- Bolt: net sales for clubs are not disclosed (not found; searched for "membership fee income", "membership and other income").'), []);
+});

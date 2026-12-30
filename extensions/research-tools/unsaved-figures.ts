@@ -61,6 +61,15 @@ export function topicsOf(statement: string): string[] {
 	return [...topics].map((topic) => topic.replace(/s$/, "")).filter((topic) => topic.length > 5 && !NOT_A_TOPIC.test(topic));
 }
 
+/** Facts about the same company that state an amount for what the statement calls not disclosed. */
+export function factsAgainst<T extends { claim: string }>(statement: string, facts: T[], read: (text: string) => Quantity[]): T[] {
+	const topics = topicsOf(statement).filter((topic) => !/^(?:net|total|other|comparable|operating|net-sales) ?(?:sale|revenue|income)?$/.test(topic));
+	return facts.filter(({ claim }) => {
+		const subject = /^[\p{Lu}][\p{L}\d&.-]+/u.exec(claim)?.[0], said = claim.toLowerCase();
+		return subject && statement.includes(subject) && topics.some((topic) => new RegExp(`(?<![a-z])${topic}`).test(said)) && read(claim).some((item) => item.currency && /^[bmt]$/.test(item.unit));
+	}).slice(0, 3);
+}
+
 /** Passages that state amounts for what a draft says is not disclosed. */
 export const contradictionsOf = (statements: string[], saved: Quantity[], pages: { url: string; content: string }[], read: (text: string) => Quantity[]): LeftOut[] =>
 	[...new Set(statements.flatMap(topicsOf))].map((topic) => passagesAbout([topic], saved, pages, read).slice(0, 2)).flatMap((found) => found.map((item, rank) => ({ ...item, rank })))
