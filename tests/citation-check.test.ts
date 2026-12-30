@@ -138,6 +138,13 @@ test("figures without a row in the evidence file are listed", () => {
 	assert.deepEqual(uncheckedFigures("- Beats a 14x larger model [8].\n- PRMs are >31% more accurate [18].", evidence), [{ figures: ["31%"], text: "- PRMs are >31% more accurate [18]." }]);
 });
 
+test("one amount written in two scales is one figure", () => {
+	const evidence = "| Fees | 10-K | \"$5,907\" million, and \"$15.0 billion\" | page | supported |";
+	assert.deepEqual(uncheckedFigures("Fees were $5.907B and sales $15B.", evidence), []);
+	assert.deepEqual(uncheckedFigures("Fees were $5.908B and sales $16B.", evidence).map((row) => row.figures), [["5.908b", "16b"]]);
+	assert.deepEqual(droppedFigures("Sales were $99.6 billion.", "Sales were $99.6B."), []);
+});
+
 test("citation numbers, years, links and arXiv IDs are not figures", () => {
 	assert.deepEqual(droppedFigures("In 2024, 3 groups [12, 13] (arXiv 2408.03314, https://x.org/99.9) agreed.", "None."), []);
 });

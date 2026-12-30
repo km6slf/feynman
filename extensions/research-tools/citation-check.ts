@@ -100,7 +100,7 @@ async function openUrls(urls: string[]): Promise<Map<string, UrlState>> {
 
 // Percentages, decimals, multipliers, model sizes and other counts. Bare integers below 100 and
 // years are skipped: they are mostly list numbers, dates and prose.
-const FIGURE = /(?<![\p{L}\p{N}.])(\d[\d,]*(?:\.\d+)?)\s?(%|\\?%|×|x(?![\p{L}\p{N}])|[BMKbkm](?![\p{L}\p{N}]))?/gu;
+const FIGURE = /(?<![\p{L}\p{N}.])(\d[\d,]*(?:\.\d+)?)\s?(%|\\?%|×|x(?![\p{L}\p{N}])|(?:[BMKbkm]|[Bb]illion|[Mm]illion|[Tt]housand)(?![\p{L}\p{N}]))?/gu;
 
 export function figures(markdown: string): Map<string, string> {
 	const found = new Map<string, string>();
@@ -108,7 +108,7 @@ export function figures(markdown: string): Map<string, string> {
 		const text = line.replace(/https?:\/\/\S+/g, " ").replace(/\barxiv[:\s]*\d{4}\.\d{4,5}(?:v\d+)?/gi, " ").replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, " ").replace(/\\times/g, "×");
 		for (const match of text.matchAll(FIGURE)) {
 			const value = match[1]!.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-			const unit = (match[2] ?? "").replace("\\", "").replace("×", "x").toLowerCase();
+			const unit = (match[2] ?? "").replace("\\", "").replace("×", "x").toLowerCase().replace("thousand", "k").replace(/^([bm])illion$/, "$1");
 			if (!unit && !value.includes(".") && (Number(value) < 100 || /^(?:19|20)\d\d$/.test(value))) continue;
 			const key = `${value}${unit}`;
 			if (!found.has(key)) found.set(key, line.trim().slice(0, 300));
@@ -122,8 +122,11 @@ function figuresMissingFrom(other: string, stated: string): [string, string[]][]
 	const kept = figures(other);
 	// "50.0%" in a table header column and "50.0" in a cell are the same figure.
 	const keptValues = new Set([...kept.keys()].map((key) => key.replace(/[^\d.]+$/, "")));
+	// "$5.907B" and "5,907" in a table in millions are the same amount: the exact digits agree.
+	const digits = (key: string) => key.replace(/[^\d]/g, "").replace(/0+$/, ""), keptDigits = new Set([...kept.keys()].map(digits));
 	const byLine = new Map<string, string[]>();
 	for (const [key, line] of figures(stated)) {
+		if (/[bmk]$/.test(key) && digits(key).length > 3 && keptDigits.has(digits(key))) continue;
 		if (kept.has(key) || keptValues.has(key.replace(/[^\d.]+$/, ""))) continue;
 		byLine.set(line, [...(byLine.get(line) ?? []), key]);
 	}
