@@ -100,6 +100,20 @@ function listsUnderLabel(text: string, columns: Column[]): string[] {
 	});
 }
 
+/** Two or more headings in a row, before a run of at least four figures without words between them. */
+function lostItsColumns(text: string): boolean {
+	const first = text.search(/\d[\d.,]*\s?%/);
+	return first >= 0 && /\badjusted\b\W+(?:\w+\W+){0,2}adjusted\b/i.test(text.slice(0, first)) && /(?:[-(]?\d[\d.,]*\s?%\)?\s+){3}[-(]?\d[\d.,]*\s?%/.test(text);
+}
+
+const YEAR_BEFORE = /\b(?:(?:prior|previous|preceding|last)[- ](?:fiscal[- ])?year|year[- ](?:earlier|ago|before))\b/i;
+
+/** "Prior-year 52-week: U.S. 7.2%" from a table whose columns were a quarter and its adjusted figures: the writer guessed what a column means. */
+export const guessedYear = (claim: string, quote: string, columns: Column[]): string | undefined => {
+	const text = withoutTags(quote).replace(/\\/g, "");
+	return !columns.some(({ heading }) => heading) && lostItsColumns(text) && !YEAR_BEFORE.test(text) ? YEAR_BEFORE.exec(claim)?.[0] : undefined;
+};
+
 /**
  * Copies of a release often keep the words of a table but not its columns: "52 Weeks 52 Weeks Adjusted Adjusted U.S.
  * 8.2% 6.6%". Which figure is the adjusted one cannot be read from such a quote, and writers guess.
@@ -109,9 +123,8 @@ export function unconfirmedColumns(sentence: string, cited: { id: string; quote:
 	const known = cited.flatMap(({ columns }) => columns ?? []).filter(({ heading }) => heading).map(({ figure }) => digits(figure));
 	const figures = [...sentence.replace(/\[[^\]]*\]/g, " ").matchAll(/(?<![\d.,])[$€£¥]?(\d[\d,]*(?:\.\d+)?)\s?%?\s*\(?(?:unadjusted|unadj|as[- ]reported|reported|rep|adjusted|adj)\b/gi)].map((match) => digits(match[1]!)).filter((figure) => !known.includes(figure));
 	return cited.flatMap(({ id, quote, columns }) => {
-		const text = withoutTags(quote).replace(/\\/g, ""), first = text.search(/\d[\d.,]*\s?%/);
-		// Two or more headings in a row, before a run of at least four figures without words between them.
-		if (columns?.some(({ heading }) => heading) || first < 0 || !/\badjusted\b\W+(?:\w+\W+){0,2}adjusted\b/i.test(text.slice(0, first)) || !/(?:[-(]?\d[\d.,]*\s?%\)?\s+){3}[-(]?\d[\d.,]*\s?%/.test(text)) return [];
+		const text = withoutTags(quote).replace(/\\/g, "");
+		if (columns?.some(({ heading }) => heading) || !lostItsColumns(text)) return [];
 		const stated = [...text.matchAll(/\d[\d,]*(?:\.\d+)?(?=\s?%)/g)].map((match) => digits(match[0]));
 		const own = [...new Set(figures.filter((figure) => stated.includes(figure)))];
 		return own.length ? [`the quote of ${id} comes from a copy of a table that lost its columns, so it does not show whether ${own.join(", ")} is the adjusted or the reported figure. Open the company's own filing or release, where the columns are kept, save the fact from there and cite it. If that is impossible, write (column not confirmed)`] : [];

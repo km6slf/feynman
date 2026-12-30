@@ -14,7 +14,7 @@ import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf,
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
-import { type Column, columnsOf, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
+import { type Column, columnsOf, guessedYear, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
 
 export type Fact = {
 	id: string; claim: string; quote: string; source: string; title?: string; authors?: string[]; published?: string;
@@ -136,6 +136,8 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const { entry, at } = hit;
 	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
+	const guessed = guessedYear(claim, quote, columns);
+	if (guessed) return { problem: `The claim gives figures to the "${guessed}", but the quote does not mention it. This copy of the table lost its columns: the headings in the quote, in their order, say what the figures of each row are. Correct the claim, or open the company's own filing or release, where the columns are kept.` };
 	const rank = addedRank(claim, quote);
 	if (rank) return { problem: `The claim says "${rank}", but the quote does not rank anything. Filings list risks without ranking them. Leave the ranking out, and state only the risk.` };
 	const period = checkPeriod(claim, `${quote} ${columns.map(({ heading }) => heading).join(" ")}`, entry.text, at.start);

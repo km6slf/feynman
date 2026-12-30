@@ -13,7 +13,7 @@ import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
-import { columnsOf, unconfirmedColumns } from "../extensions/research-tools/table-columns.js";
+import { columnsOf, guessedYear, unconfirmedColumns } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
 const page = (url: string, text: string, extra: Record<string, unknown> = {}) => ({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }], details: { urls: [url], successful: 1, title: "A page", mode: "readable", ...extra } });
@@ -891,4 +891,12 @@ test("a label before a list of figures is compared with their columns", () => {
 
 test("only filings that were not read are asked for", () => {
 	assert.equal(filingsNotRead(["Bolt risks are a heading-level parse; the 10-K was not opened.", "MD&A not read.", "The 10-K shows 4%.", "The blog post was not opened.", "Costs not yet read in the lab notes."]).length, 2);
+});
+
+test("a prior year is not guessed from a table that lost its columns", () => {
+	const flat = "as follows: 16 Weeks 16 Weeks 52 Weeks 52 Weeks Adjusted\\* Adjusted\\* U.S. 10.7% 7.2% 8.2% 6.6% Total 9.4% 6.7% 8.4% 6.6%";
+	assert.equal(guessedYear("52-week: U.S. 8.2%; prior-year 52-week: U.S. 7.2%", flat, []), "prior-year");
+	assert.equal(guessedYear("52-week: U.S. 8.2% (6.6% adjusted)", flat, []), undefined);
+	assert.equal(guessedYear("Sales rose 8.2%, after 7.2% last year", "Sales rose 8.2%, compared with 7.2% last year", []), undefined);
+	assert.equal(guessedYear("U.S. 8.2%, prior year 7.2%", flat, [{ figure: "7.2%", heading: "2025" }]), undefined);
 });
