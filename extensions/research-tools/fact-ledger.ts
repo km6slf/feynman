@@ -9,7 +9,7 @@ import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
-import { checkPeriod, leftOutExclusion, statesDate } from "./periods.js";
+import { checkPeriod, leftOutExclusion, statesDate, wrongYears } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { figuresLeftOut } from "./unsaved-figures.js";
@@ -197,9 +197,10 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 	// The claim's figures were matched to the quote when it was saved, and carry the scale that a table states only in its heading.
 	const claimed = new Map([...facts].map(([id, fact]) => [id, quantities(fact.claim).filter((item) => !item.minor)] as const));
 	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!].flatMap((item) => [item, ...withScale([item], fact.scale)])] as const));
-	let fenced = false, section = "";
+	let fenced = false, section = "", header = "";
 	for (const [index, line] of withTags(markdown, facts).split("\n").entries()) {
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
+		header = /^\s*\|/.test(line) ? header || line : "";
 		const heading = /^#{1,6}\s+(.*)/.exec(line);
 		if (heading) { section = heading[1]!; continue; }
 		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned|removed unsupported)/i.test(section)) continue;
@@ -212,7 +213,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (new Set(terms.map((term) => term.toLowerCase())).size - notSearched.length < 2) claimsOfAbsence.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of foreignSubjects(sentence, facts, ledgerText)) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values())];
+			const meanings = [...wrongDirections(sentence), ...mixedMeasures(sentence, facts.values()), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
@@ -478,7 +479,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 					"calculationsNotReproduced: no ratio, growth rate, difference or sum of the cited facts gives this number. `closest` is a pair of figures that comes near it, which may be the intended calculation or a coincidence: recalculate before you change anything. Write the facts and the formula inside the label, with the figures as the facts state them: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats that formula, with + − × ÷ and brackets. Only for what these cannot express, write (our calculation, not repeated by code: <formula>).",
 					"swappedLabels: the sentence calls a figure adjusted that stands in a reported column, or the reverse. `columns` gives the heading of each figure in the source table. Correct the label here and wherever the figure is repeated.",
 					"wrongSubjects: no fact cited here mentions the names in `names`, so the figure may belong to something else, such as the whole company instead of one part of it. Read the quote and its context, and name what the source names. If the figure is right, cite a fact that says whose it is.",
-					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, or two measures under one name. Correct the words, or describe each pair on its own.",
+					"wrongMeanings: the words contradict the figures next to them: a direction that the pair of figures does not show, two measures under one name, or a fiscal year other than the one that the cited fact gives. Companies name their own fiscal years: use the name from the filing everywhere, also in the text around the figure. If the source does give the figure for the year you wrote, save a fact that says so and cite it. Correct the words, or describe each pair on its own.",
 					"claimsOfAbsence: the sentence says that something is not disclosed, reported or applicable, or that you did not get it. Fetch the main source, such as the annual report, and search its full text with get_search_content and findText for at least two short terms, including the plain word, such as \"eCommerce\". If you find it, save the fact and correct the sentence. If not, add (not found; searched for \"first term\", \"second term\"). Code compares the terms with the searches that were run. notSearched lists terms without a search.",
 					"If a real source cannot be opened, keep the claim and add (not checked against the full text). For a number you worked out, name the facts and the formula: (our calculation from [F1a2b3c], [F4d5e6f]: 11,685 ÷ 10,383 − 1). Code then repeats it. These problems are never false alarms to accept: the report is not written until they are gone.",
 				] }),

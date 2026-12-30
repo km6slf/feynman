@@ -46,6 +46,51 @@ export function checkPeriod(claim: string, quote: string, page: string, start: n
 	return PERIOD_OPEN.test(claim) ? {} : { note: `${named} Check whether the figure is for a quarter, and say so in the claim.` };
 }
 
+const YEAR = String.raw`(?:FY\s?|fiscal (?:year )?)(?:20)?(\d\d)\b(?!\d)`;
+// "4.4% in FY2024", "$4.4 billion (FY2026)".
+const YEAR_AFTER = new RegExp(`^(?:\\s?(?:%|[BMK]\\b|billion|million))?[^\\d;.,→()]{0,15}?(?:\\b(?:in|for|during) |\\()${YEAR}`, "i");
+// "FY2024: 4.4%", "FY2024 — Walmart U.S. 4.5%", "fiscal 2026: $29.8 billion".
+const YEAR_BEFORE = new RegExp(`${YEAR}(?:\\s*[:=—–-]\\s*|\\s+)(?![^\\d]*\\b(?:and|from|vs|versus|than|over|to)\\b)[^\\d;.→()]{0,30}?(?:U\\.S\\. )?[$€£+~−-]*$`, "i");
+
+/** The fiscal year that a text gives to each figure right next to it. Figures without one are left out. */
+function yearsOfFigures(text: string): Map<string, Set<string>> {
+	const found = new Map<string, Set<string>>(), clean = text.replace(/\[[^\]]*\]/g, " ").replace(/[*_]/g, "").replace(/\s+/g, " ");
+	for (const match of clean.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
+		const before = clean.slice(Math.max(0, match.index - 60), match.index), after = clean.slice(match.index + match[0].length, match.index + match[0].length + 50);
+		if (/(?:FY\s?|fiscal (?:year )?)$/i.test(before) || /^[\s-]?(?:wks?|weeks?|months?|days?)\b/i.test(after)) continue;
+		const year = YEAR_AFTER.exec(after)?.[1] ?? YEAR_BEFORE.exec(before)?.[1];
+		if (year) { const key = figureKey(match[0], after); found.set(key, (found.get(key) ?? new Set()).add(year)); }
+	}
+	return found;
+}
+const figureKey = (figure: string, after: string) => `${figure.replace(/[,.]/g, "").replace(/0+$/, "")}${/^\s?%/.test(after) ? "%" : ""}`;
+
+/**
+ * Figures that a sentence or table row gives to another fiscal year than the cited fact does: a draft that calls
+ * the year ended January 2026 "FY2025" contradicts its own sources, which call it fiscal 2026.
+ */
+export function wrongYears(sentence: string, claims: string[], header?: string): string[] {
+	const heads = header?.split("|") ?? [], cells = sentence.split("|");
+	const passages = /^\s*\|/.test(sentence) ? cells.map((cell, index) => {
+		const own = [...(heads[index] ?? "").matchAll(new RegExp(YEAR, "gi"))];
+		return own.length === 1 && !new RegExp(YEAR, "i").test(cell) ? cell.replace(/(?<![\p{L}\d.,])[$€£]?\d/gu, (digit) => `; ${own[0]![0]}: ${digit}`) : cell;
+	}) : [sentence];
+	const known = new Map<string, Set<string>>();
+	for (const claim of claims) {
+		// A fact often lists several years. Only a year that it does not name at all is a contradiction.
+		const years = [...claim.matchAll(new RegExp(YEAR, "gi"))].map((match) => match[1]!);
+		for (const match of claim.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
+			const key = figureKey(match[0], claim.slice(match.index + match[0].length));
+			known.set(key, new Set([...(known.get(key) ?? []), ...(years.length ? years : ["any"])]));
+		}
+	}
+	return [...new Set(passages.flatMap((passage) => [...yearsOfFigures(passage)].flatMap(([key, years]) => {
+		const source = known.get(key);
+		if (!source || source.has("any") || key.replace("%", "").length < 2) return [];
+		return [...years].filter((year) => !source.has(year)).map((year) => `FY20${year}, but the cited fact says ${[...source].map((own) => `FY20${own}`).join(" or ")}`);
+	})))];
+}
+
 /** The "Excluding Fuel" subheading over the part of a table that a quote comes from, when the claim leaves it out. */
 export function leftOutExclusion(claim: string, quote: string, page: string, start: number): string | undefined {
 	if (/\b(?:exclud\w*|ex|without|adjusted|net of)\b/i.test(`${claim} ${quote}`)) return undefined;

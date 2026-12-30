@@ -10,7 +10,7 @@ import { logSearch, missingPassages, passages, searchedTerms } from "../extensio
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
-import { checkPeriod, leftOutExclusion, statesDate } from "../extensions/research-tools/periods.js";
+import { checkPeriod, leftOutExclusion, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
 const PAPER = "https://example.org/sampling.pdf", REPO = "https://github.com/lab/notes/blob/main/measuring.md";
@@ -222,6 +222,22 @@ test("a figure from the part of a table that excludes something says so", () => 
 	assert.equal(check("Sam's Club operating income excluding fuel: $1.822 billion", row), undefined);
 	assert.equal(check("Sam's Club operating income: $2.442 billion", full), undefined);
 	assert.equal(check("International operating income: $5.103 billion", "Operating income 5,103"), undefined);
+});
+
+test("a draft uses the fiscal years that its facts name", () => {
+	const revenue = "FY2026 net sales: $706.413 billion, up 4.7%; total revenues $713.163 billion.", both = "Operating income — fiscal 2026: $29.825 billion; fiscal 2025: $29.348 billion.";
+	assert.deepEqual(wrongYears("Total revenue was $713.163B in FY2025 (+4.7%) [F1a2b3c].", [revenue]), ["FY2025, but the cited fact says FY2026"]);
+	assert.deepEqual(wrongYears("FY2025 — total revenue $713.163B [F1a2b3c]; net sales $706.413 billion (fiscal 2025) [F1a2b3c]", [revenue]), ["FY2025, but the cited fact says FY2026"]);
+	assert.deepEqual(wrongYears("| Revenue | $713.163B [F1a2b3c] |", [revenue], "| Item | FY2025 |"), ["FY2025, but the cited fact says FY2026"]);
+	assert.deepEqual(wrongYears("| Revenue | $713.163B [F1a2b3c] |", [revenue], "| Item | FY2026 |"), []);
+	assert.deepEqual(wrongYears("Total revenue was $713.163B in fiscal year 2026, against $680.985B in FY2025 [F1a2b3c].", [revenue]), []);
+	// A fact that lists two years, or none, contradicts neither.
+	assert.deepEqual(wrongYears("Operating income: $29.348B in FY2025 and $29.825B in FY2026 [F4d5e6f].", [both]), []);
+	assert.deepEqual(wrongYears("Revenue was $713.163B in FY2025 [F1a2b3c].", ["Revenue was $713.163 billion."]), []);
+	const saved = fact(save(opened(page(PAPER, revenue)), revenue, revenue, PAPER)), ledger = new Map([["F1a2b3c", { ...saved, id: "F1a2b3c" }]]);
+	const found = (draft: string) => checkDraft(draft, ledger).problems.wrongMeanings.flatMap(({ conflicts }) => conflicts);
+	assert.deepEqual(found("| Item | FY2025 |\n|---|---|\n| Revenue | $713.163B [F1a2b3c] |"), ["FY2025, but the cited fact says FY2026"]);
+	assert.deepEqual(found("| Item | FY2025 |\n|---|---|\n\n| Item | FY2026 |\n|---|---|\n| Revenue | $713.163B [F1a2b3c] |"), []);
 });
 
 test("a publication date counts only when the document states it", () => {
