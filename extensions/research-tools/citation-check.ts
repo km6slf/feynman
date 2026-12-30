@@ -144,11 +144,18 @@ export const uncheckedFigures = (markdown: string, evidence: string): { figures:
 /** Entries in the baseline's source lists that the current lists no longer hold, under any link or title. */
 export const droppedSources = (baseline: string, current: string): string[] => droppedEntries(baseline, current).map(({ text }) => text.slice(0, 300));
 
+/** Papers that a draft cites only in its text, as "[survey arXiv 2510.12164]", and never lists. They get lost most easily. */
+function onlyInText(markdown: string): SourceEntry[] {
+	const { body } = splitSources(markdown), listed = new Set(parseSourceEntries(markdown).map(({ arxivId }) => arxivId));
+	const ids = [...body.matchAll(/\barxiv(?:\.org\/(?:abs|pdf|html)\/|\s*:\s*|\s+)(\d{4}\.\d{4,5})(?!\d)/gi)].map((match) => match[1]!);
+	return [...new Set(ids)].filter((id) => !listed.has(id)).map((arxivId) => ({ line: 0, text: `arXiv:${arxivId}`, arxivId, urls: [], hasUrl: true }));
+}
+
 function droppedEntries(baseline: string, current: string): SourceEntry[] {
 	const titleWords = (text: string) => new Set(words(text.replace(/https?:\/\/\S+/g, " ")).filter((word) => word.length > 3 && !/^\d+$|^arxiv$/.test(word)));
 	const keys = (entry: SourceEntry) => [entry.arxivId, entry.doi?.toLowerCase(), ...entry.urls.map(sourceKey)].filter(Boolean);
 	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text, arxivId }) => ({ words: titleWords(text), arxivId }));
-	return parseSourceEntries(baseline).filter((entry) => {
+	return [...parseSourceEntries(baseline), ...onlyInText(baseline).filter(({ arxivId }) => !current.includes(arxivId!))].filter((entry) => {
 		const wanted = [...titleWords(entry.text)];
 		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => !(entry.arxivId && other.arxivId) && wanted.filter((word) => other.words.has(word)).length >= wanted.length * (entry.arxivId ? 0.85 : 0.6)));
 	});

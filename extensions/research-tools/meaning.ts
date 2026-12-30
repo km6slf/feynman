@@ -139,3 +139,9 @@ export function rankedRisks(sentence: string, facts: Map<string, Cited>): string
 	return [...new Set(sentence.replace(TAGS, "").replace(/\*+/g, "").match(RISK_RANK) ?? [])].filter((phrase) => !cited.includes(plain(phrase)))
 		.map((phrase) => `"${phrase}" ranks a risk, and no cited fact does. Remove the ranking, or label it in the sentence with the reason: (our judgment: ...)`);
 }
+
+const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b/gi;
+
+/** "Ord (tobyord.com; add date 25 June 2025)": an instruction from the review was pasted into the report in place of being done. */
+export const editingNotes = (sentence: string): string[] =>
+	(sentence.replace(/`[^`]*`/g, " ").match(EDITING_NOTE) ?? []).map((note) => `"${note.replace(/^[;:(,]\s*/, "").trim()}" is a note to the editor, not report text. Do what it says and remove it`);

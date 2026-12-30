@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, rankedRisks, editingNotes, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
@@ -722,4 +722,11 @@ test("a ranking of risks needs a fact that says it, or a label as the writer's j
 	assert.equal(count("Bolt faces more tariff risk (our judgment: it imports more)."), 0);
 	assert.equal(count("Smaller models carry a higher risk [F111111]."), 0);
 	assert.equal(count("Both disclose tariff risk; more details follow."), 0);
+});
+
+test("a note to the editor may not stand in the report", () => {
+	assert.equal(editingNotes('Ord (writing, tobyord.com; add date 25 June 2025, label "Jan 2025" unverified) argues this.').length, 1);
+	assert.equal(editingNotes("The date is TBD.").length, 1);
+	assert.equal(editingNotes("Agents that search, add citations, and change the source code help.").length, 0);
+	assert.equal(editingNotes("Verifiers add latency; the date of release is unverified.").length, 0);
 });

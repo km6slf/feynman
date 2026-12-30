@@ -223,3 +223,11 @@ test("a dropped paper is not mistaken for a listed one with a similar title", ()
 	const report = "## Sources\n1. A Survey on Test-Time Scaling in Large Language Models: What, How, Where, and How Well? https://arxiv.org/abs/2503.24235\n2. Provable Scaling Laws for the Test-Time Compute of Large Language Models. https://proceedings.neurips.cc/p.pdf";
 	assert.equal(droppedSources(draft, report).length, 2);
 });
+
+test("a paper that the draft cites only in its text counts as dropped when the report no longer names it", () => {
+	const draft = "Majority voting works [Wang arXiv 2203.11171; survey arXiv 2510.12164] (https://arxiv.org/abs/2401.00001).\n\n## Sources\n1. Wang et al. Self-Consistency — https://arxiv.org/abs/2203.11171";
+	const report = "Majority voting works [1].\n\n## Sources\n1. Wang et al. Self-Consistency — https://arxiv.org/abs/2203.11171";
+	assert.deepEqual(droppedSources(draft, report), ["arXiv:2510.12164", "arXiv:2401.00001"]);
+	assert.deepEqual(droppedSources(draft, report.replace("[1]", "[1; arXiv 2510.12164; arXiv 2401.00001]")), []);
+	assert.deepEqual(droppedSources(draft, `${report}\n2. A Survey on Parallel Reasoning — https://arxiv.org/abs/2510.12164\n3. Another — https://arxiv.org/abs/2401.00001`), []);
+});
