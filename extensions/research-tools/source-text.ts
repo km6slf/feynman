@@ -101,6 +101,46 @@ export function findQuote(text: string, quote: string): { start: number; end: nu
 	return findParts(text, quote, comparable) ?? (/\d/.test(quote) ? findParts(text, quote, withoutFormulaCopies) : undefined);
 }
 
+const TOKEN = /\p{L}+|\d+(?:,\d{3})*(?:\.\d+)?/gu;
+const isNumber = (token: string) => /^\d/.test(token);
+
+/**
+ * The table rows that a quote copies with some columns left out, such as "Net sales 706,413 674,538" from a row that
+ * gives the quarter first. Only figures may be missing, and only next to another figure.
+ */
+export function findRows(text: string, quote: string): { start: number; end: number } | undefined {
+	const read = (part: string) => [...withoutTags(part).replace(/\\/g, " ").matchAll(TOKEN)].map((match) => ({ token: match[0].toLowerCase().replace(/,/g, ""), start: match.index, end: match.index + match[0].length }));
+	const wanted = read(quote);
+	if (wanted.length > 200 || wanted.filter(({ token }) => isNumber(token)).length < 2 || !wanted[0] || isNumber(wanted[0].token)) return undefined;
+	const tokens = read(text);
+	for (let first = 0; first < tokens.length; first += 1) {
+		if (tokens[first]!.token !== wanted[0].token) continue;
+		let at = first, next = 1;
+		for (let skipped = 0; next < wanted.length && at + 1 < tokens.length; ) {
+			const here = tokens[at + 1]!;
+			if (here.token === wanted[next]!.token) { at += 1; next += 1; skipped = 0; }
+			// A row of up to a dozen columns; the label before the first figure must be complete.
+			else if (isNumber(here.token) && (isNumber(wanted[next]!.token) || isNumber(wanted[next - 1]!.token)) && skipped < 12) { at += 1; skipped += 1; }
+			else break;
+		}
+		if (next === wanted.length) return { start: tokens[first]!.start, end: tokens[at]!.end + (/^\s?%/.exec(text.slice(tokens[at]!.end, tokens[at]!.end + 2))?.[0].length ?? 0) };
+	}
+	return undefined;
+}
+
+/** The passage that holds most of the figures a quote lacks, at least half of them. */
+export function passageWithFigures(text: string, figures: string[]): string | undefined {
+	const wanted = [...new Set(figures.map((figure) => /\d[\d,.]*\d|\d/.exec(figure)?.[0] ?? "").filter((figure) => figure.replace(/\D/g, "").length > 2))];
+	const plain = withoutTags(text).replace(/\s+/g, " ");
+	const has = (part: string) => wanted.filter((figure) => part.includes(figure)).length;
+	let best = "", most = Math.ceil(wanted.length / 2) - 0.5;
+	for (const figure of wanted) for (let at = plain.indexOf(figure), tries = 0; at >= 0 && tries < 50; at = plain.indexOf(figure, at + 1), tries += 1) {
+		const part = plain.slice(Math.max(0, at - 120), at + 180), count = has(part);
+		if (count > most) { best = part; most = count; }
+	}
+	return best.trim() || undefined;
+}
+
 /** The passage where a quote that does not match starts like the text, so that it can be copied exactly. */
 export function nearestPassage(text: string, quote: string): string | undefined {
 	const size = Math.min(400, quote.length + 80), begins = passageWithSameBeginning(text, quote, size);

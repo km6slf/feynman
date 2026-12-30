@@ -8,7 +8,7 @@ import { Type } from "typebox";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
-import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
+import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
@@ -92,7 +92,8 @@ function namesDocument(title: string, text: string): boolean {
 
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
 export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string } {
-	const { claim, quote, source } = { claim: input.claim.trim(), quote: input.quote.trim(), source: input.source.trim() };
+	const claim = input.claim.trim(), source = input.source.trim();
+	let quote = input.quote.trim();
 	if (!claim) return { problem: "The claim is empty." };
 	const length = comparable(quote).value.length;
 	if (length < MIN_QUOTE) return { problem: "The quote is too short to show what the source says. Copy the whole sentence." };
@@ -100,7 +101,13 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const opened = texts.get(source);
 	const elsewhere = () => texts.containing(quote).filter((entry) => sourceKey(entry.source) !== sourceKey(source)).map((entry) => entry.title ? `${entry.title} (${entry.source})` : entry.source);
 	const hits = opened.flatMap((entry) => { const at = findQuote(entry.text, quote); return at ? [{ entry, at }] : []; });
-	const hit = hits.find(({ entry }) => entry.readAs !== "index record") ?? hits[0];
+	let hit = hits.find(({ entry }) => entry.readAs !== "index record") ?? hits[0];
+	if (!hit) {
+		// The ledger keeps the complete row, so that the columns left out are there to read.
+		const row = opened.flatMap((entry) => { const at = findRows(entry.text, quote); return at && at.end - at.start <= MAX_QUOTE * 20 ? [{ entry, at }] : []; })[0];
+		const whole = row && withoutTags(row.entry.text.slice(row.at.start, row.at.end)).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
+		if (row && whole!.length <= MAX_QUOTE) { hit = row; quote = whole!; }
+	}
 	if (!hit) {
 		const others = elsewhere();
 		if (others.length) return { problem: `This quote is not in ${source}. It is in: ${others.join("; ")}. If that is the source you mean, save the fact again with it.` };
@@ -113,7 +120,10 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const scale = tableScale(hit.entry.text, hit.at.start), inQuote = quantities(quote);
 	const known = [...inQuote, ...withScale(inQuote, scale)], stated = quantities(claim);
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
-	if (missing.length) return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.` };
+	if (missing.length) {
+		const passage = opened.map((entry) => passageWithFigures(entry.text, missing)).find(Boolean);
+		return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.${passage ? ` This source has them here: "${passage}". Quote that, or join both quotes with "…" in the order of the page.` : " Save each quote as its own fact, with only the figures it states."}` };
+	}
 	const { entry, at } = hit;
 	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
@@ -206,7 +216,8 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		if (fenced || !line.trim() || /^(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned|removed unsupported)/i.test(section)) continue;
 		for (const sentence of sentences(line)) {
 			const row = { line: index + 1, text: sentence.trim().slice(0, 300) };
-			if (ABSENCE.test(sentence) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(sentence)) && !/\bderived\b/i.test(sentence)) {
+			const spoken = sentence.replace(/\*+/g, "");
+			if (ABSENCE.test(spoken) && (!CALCULATION.test(sentence) || SOURCE_LACKS.test(spoken)) && !/\bderived\b/i.test(sentence)) {
 				const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
 				// A search for "eCommerce" also covers "eCommerce sales".
 				const notSearched = terms.filter((term) => ![...searched].some((done) => done === term.toLowerCase() || done.length > 3 && term.toLowerCase().includes(done)));

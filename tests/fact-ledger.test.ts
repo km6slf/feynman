@@ -251,6 +251,27 @@ test("one amount is not saved for two fiscal years", () => {
 	assert.equal(otherYear("FY2026 (called FY2025 in F1a2b3c) total revenues: $680,985 million.", facts), undefined);
 });
 
+test("a quote that leaves out columns of a table row is saved with the whole row", () => {
+	const texts = opened(page(PAPER, "Revenue table, in millions. Net sales $ 188,913 $ 178,830 5.6 % $ 706,413 $ 674,538 4.7 % Membership and other income 1,743 1,724 1.1 % 6,750 6,447 4.7 % Total revenues"));
+	const saved = fact(save(texts, "Membership and other income was $6,750 million vs $6,447 million, up 4.7%", "Membership and other income 6,750 6,447 4.7 %", PAPER));
+	assert.equal(saved.quote, "Membership and other income 1,743 1,724 1.1 % 6,750 6,447 4.7 %");
+	// Invented figures, another order, and left-out words are still refused.
+	for (const quote of ["Membership and other income 6,750 6,999 4.7 %", "Membership and other income 6,447 6,750 4.7 %", "Membership income 6,750 6,447 4.7 %", "Net sales 6,750 6,447 4.7 %"]) assert.ok("problem" in save(texts, "Income rose 4.7%", quote, PAPER), quote);
+});
+
+test("a refusal shows where the source has the missing figures", () => {
+	const texts = opened(page(PAPER, `Membership fees $5,907 $5,323 $4,828 in the table. ${"Other text about the stores. ".repeat(20)}Membership fee revenue increased 11% in 2026, driven by new member sign-ups.`));
+	const quote = "Membership fee revenue increased 11% in 2026, driven by new member sign-ups.";
+	const refused = save(texts, "Membership fee revenue was $5,907M, up 11% from $5,323M", quote, PAPER);
+	assert.match("problem" in refused ? refused.problem : "", /has them here: "Membership fees \$5,907 \$5,323/);
+	const absent = save(texts, "Membership fee revenue was $7,777M, up 11%", quote, PAPER);
+	assert.match("problem" in absent ? absent.problem : "", /does not state \$7,777 M.*as its own fact/);
+});
+
+test("bold type does not hide a claim of absence", () => {
+	assert.equal(checkDraft("Walmart does **not** report a standalone membership-fee line.", new Map(), new Set()).problems.claimsOfAbsence.length, 1);
+});
+
 test("a publication date counts only when the document states it", () => {
 	const text = "ISSAQUAH, Wash., September 24, 2026 - Costco today announced its results.";
 	assert.deepEqual(["2026-09-24", "2026-09", "2026", "2026-10-07", "2025", "2999", "soon"].map((date) => statesDate(text, date)), [true, true, true, false, false, false, false]);
