@@ -176,7 +176,11 @@ const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|
 export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));
 
 const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller|heavier|lighter|wider|broader|narrower)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\b(?:(?:most|least)\s+[\w-]+|biggest|largest|greatest)\s+(?:[\w-]+\s+)?(?:risks?|exposure)\b|\bhard(?:er)? to diversify\b/gi;
+const TOP_RISK = /\b(?:top|leading|foremost|chief|number[- ]one)\s+(?:[\w/&-]+\s+){0,3}(?:risks?|exposure|threats?)\b/gi;
 const OWN_VIEW = /\b(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|interpretation|assessment|inference)\b/i;
+
+/** "Top operational risk: staff", saved with a quote that only describes the risk: later steps would take the ranking for a finding. */
+export const addedRank = (claim: string, quote: string): string | undefined => (claim.match(TOP_RISK) ?? []).find((phrase) => !plain(quote).includes(plain(phrase)));
 
 /**
  * "Bolt faces more tariff risk": filings list risks, they do not rank them against another company. Such a ranking
@@ -187,8 +191,10 @@ export function rankedRisks(sentence: string, facts: Map<string, Cited>): string
 	const outside = sentence.replace(/\((?:[^()]|\([^()]*\))*\)/g, (part) => (OWN_VIEW.test(part) ? "(OWNVIEW)" : part));
 	if (OWN_VIEW.test(outside)) return [];
 	const open = outside.split(/;\s+/).filter((part) => !part.includes("(OWNVIEW)")).join("; ");
-	const cited = plain((sentence.match(/\bF[0-9a-f]{6}\b/g) ?? []).map((id) => `${facts.get(id)?.claim ?? ""} ${facts.get(id)?.quote ?? ""}`).join(" "));
-	return [...new Set(open.replace(TAGS, "").replace(/\*+/g, "").match(RISK_RANK) ?? [])].filter((phrase) => !cited.includes(plain(phrase)))
+	const ids = sentence.match(/\bF[0-9a-f]{6}\b/g) ?? [], quoted = plain(ids.map((id) => facts.get(id)?.quote ?? "").join(" "));
+	const cited = `${quoted} ${plain(ids.map((id) => facts.get(id)?.claim ?? "").join(" "))}`, own = open.replace(TAGS, "").replace(/\*+/g, "");
+	// "Top risk" is often the agent's own wording in the claim of a fact, so there only the quote counts.
+	return [...new Set([...(own.match(RISK_RANK) ?? []).filter((phrase) => !cited.includes(plain(phrase))), ...(own.match(TOP_RISK) ?? []).filter((phrase) => !quoted.includes(plain(phrase)))])]
 		.map((phrase) => `"${phrase}" ranks a risk, and no cited fact does. Remove the ranking, or label it in the sentence with the reason: (our judgment: ...)`);
 }
 
@@ -216,3 +222,9 @@ const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s
 /** "Ord (tobyord.com; add date 25 June 2025)": an instruction from the review was pasted into the report in place of being done. */
 export const editingNotes = (sentence: string): string[] =>
 	(sentence.replace(/`[^`]*`/g, " ").match(EDITING_NOTE) ?? []).map((note) => `"${note.replace(/^[;:(,]\s*/, "").trim()}" is a note to the editor, not report text. Do what it says and remove it`);
+
+const FILING = /\b(?:10-K|20-F|10-Q|annual report|Item 1A?|MD&A)\b/i;
+const NOT_READ = /\b(?:not|never)(?: been| yet)? (?:read|opened)\b|\bn['’]t (?:read|open)\b|\bheading-level\b/i;
+
+/** "Full Item 1A text not read directly": a gap that the agent can close itself, because filings are public. */
+export const filingsNotRead = (sentences: string[]): string[] => sentences.filter((sentence) => FILING.test(sentence) && NOT_READ.test(sentence)).map((sentence) => sentence.replace(TAGS, "").trim().slice(0, 200));

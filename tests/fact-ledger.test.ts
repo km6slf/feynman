@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate } from "../extensions/research-too
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, returnUncheckedReports, sentences, sourceKind } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -502,6 +502,13 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	assert.match(readFileSync(join(dir, "outputs/x.md"), "utf8"), /96\.4% \[1\]\.\n\n## Sources\n\n1\. A page\. https/);
 	assert.match(readFileSync(join(dir, "outputs/x.evidence.md"), "utf8"), /52\.9% at N = 1/);
 	assert.deepEqual(await hook(bash), []);
+	// A filing that the text calls unread is asked for once.
+	writeFileSync(join(dir, "e.md"), `# T\n\nIt reaches 96.4% [${saved!.id}, ${saved!.id} context].\n\nFull Item 1A text of the 10-K not read directly.\n`);
+	const unread = await run("feynman_fact_check", { path: "e.md", ledger, output: "outputs/e.md" });
+	assert.match(String(unread.written), /^Nothing was written\. Look at filingsNotRead/);
+	assert.equal((unread.filingsNotRead as { sentences: string[] }).sentences.length, 1);
+	assert.equal(((await run("feynman_fact_check", { path: "e.md", ledger, output: "outputs/e.md" })).written as string[]).length, 2);
+	assert.match(readFileSync(join(dir, "outputs/e.md"), "utf8"), /96\.4% \[1\]\./);
 	const report = readFileSync(join(dir, "outputs/x.md"), "utf8");
 	writeFileSync(join(dir, "outputs/x.md"), report.replace("96.4", "99.4"));
 	assert.match((await hook(bash))[0]!.content.at(-1)!.text, /changed after the check/);
@@ -730,6 +737,12 @@ test("a ranking of risks needs a fact that says it, or a label as the writer's j
 	assert.equal(count("Bolt faces more tariff risk (our judgment: it imports more)."), 0);
 	assert.equal(count("Smaller models carry a higher risk [F111111]."), 0);
 	assert.equal(count("Both disclose tariff risk; more details follow."), 0);
+	const listed = new Map([["F222222", { claim: "Top operational risk: keeping staff", quote: "Our failure to retain staff could harm us.", source: PAPER }]]);
+	assert.equal(rankedRisks("Bolt flags staff as its top strategic/operational risks [F222222].", listed).length, 1);
+	assert.equal(rankedRisks("Bolt lists staff among its operational risks [F222222].", listed).length, 0);
+	assert.equal(addedRank("Top operational risk: keeping staff", "Our failure to retain staff could harm us."), "Top operational risk");
+	assert.equal(addedRank("Tariffs are the top risk", "We consider tariffs the top risk."), undefined);
+	assert.equal(addedRank("Smokers have a higher risk (HR 2.1)", "an increased risk (HR 2.1)"), undefined);
 });
 
 test("a note to the editor may not stand in the report", () => {
@@ -874,4 +887,8 @@ test("a label before a list of figures is compared with their columns", () => {
 	assert.deepEqual(swappedLabels("Total unadjusted 8.4%, adjusted 6.6%; U.S. unadjusted 8.2%, adjusted 6.6%.", columns), []);
 	assert.deepEqual(swappedLabels("Adjusted, sales grew 6.6%, less than the 8.4% headline.", columns), []);
 	assert.deepEqual(swappedLabels("Adjusted EPS rose while sales grew 8.4%.", columns), []);
+});
+
+test("only filings that were not read are asked for", () => {
+	assert.equal(filingsNotRead(["Bolt risks are a heading-level parse; the 10-K was not opened.", "MD&A not read.", "The 10-K shows 4%.", "The blog post was not opened.", "Costs not yet read in the lab notes."]).length, 2);
 });

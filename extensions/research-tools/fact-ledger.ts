@@ -10,7 +10,7 @@ import { amount, type Calculation, confirmLabels, recalculate, restates } from "
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
@@ -136,6 +136,8 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const { entry, at } = hit;
 	const columns = columnsOf(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
+	const rank = addedRank(claim, quote);
+	if (rank) return { problem: `The claim says "${rank}", but the quote does not rank anything. Filings list risks without ranking them. Leave the ranking out, and state only the risk.` };
 	const period = checkPeriod(claim, `${quote} ${columns.map(({ heading }) => heading).join(" ")}`, entry.text, at.start);
 	if (period.problem) return { problem: period.problem };
 	const exclusion = leftOutExclusion(claim, quote, entry.text, at.start);
@@ -182,9 +184,9 @@ export function parseLedger(text: string): { facts: Map<string, Fact>; damaged: 
 	return { facts, damaged };
 }
 
-/** Turns fact IDs written as "our calculation from F1a2b3c" or "[F1a2b3c context]" into normal tags. */
+/** Turns fact IDs written as "our calculation from F1a2b3c" or "[F1a2b3c, F4d5e6f context]" into normal tags. */
 const withTags = (markdown: string, facts: Map<string, Fact>): string =>
-	markdown.replace(/\[(F[0-9a-f]{6}) (?:context|quote)\]/g, "[$1]").replace(new RegExp(`${FACT_TAG.source}|(?<![\\w-])F[0-9a-f]{6}(?!\\w)`, "g"), (match) => (facts.has(match) ? `[${match}]` : match));
+	markdown.replace(/\[F[0-9a-f]{6}(?: (?:context|quote))?(?:\s*[,;/]\s*F[0-9a-f]{6}(?: (?:context|quote))?)*\]/g, (tag) => tag.replace(/ (?:context|quote)/g, "").replace(/\s*\/\s*/g, ", ")).replace(new RegExp(`${FACT_TAG.source}|(?<![\\w-])F[0-9a-f]{6}(?!\\w)`, "g"), (match) => (facts.has(match) ? `[${match}]` : match));
 
 const tagsIn = (text: string): string[] => [...text.matchAll(FACT_TAG)].flatMap((match) => match[1]!.split(/\s*[,;]\s*/));
 
@@ -529,9 +531,12 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// Held once: some companies publish no annual report.
 			const unread = ok && params.output && !held ? noAnnualReport.filter((title) => !shownLeftOut.has(title)) : [];
 			for (const title of unread) shownLeftOut.add(title);
+			// Also held once: a filing may be out of reach.
+			const unreadFilings = ok && params.output && !held && !shownLeftOut.has("filings not read") ? filingsNotRead(markdown.split("\n").flatMap(sentences)) : [];
+			if (unreadFilings.length) shownLeftOut.add("filings not read");
 			const leftOut = ok && params.output && !held ? [...statedInSources, ...figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities)].filter(({ passage }) => !shownLeftOut.has(passage)) : [];
 			for (const { passage } of leftOut) shownLeftOut.add(passage);
-			const rendered = ok && params.output && !held && !leftOut.length && !unread.length ? renderReport(markdown, facts) : undefined;
+			const rendered = ok && params.output && !held && !leftOut.length && !unread.length && !unreadFilings.length ? renderReport(markdown, facts) : undefined;
 			// A source that exists may not vanish between the draft and the report. An agent can ignore a hint, so nothing is written until it is back.
 			let lost: { entry: string; foundTitle: string }[] = [];
 			if (rendered) {
@@ -555,12 +560,13 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
+				...(unreadFilings.length ? { filingsNotRead: { action: "Nothing was written yet. The text says that a filing was not read, although filings are public. Open it now (sec.gov for companies listed in the United States) with fetch_content, search it with get_search_content and findText, for example for \"Risk Factors\", save what the text needs with feynman_fact_save, cite the filing instead of a site that lists its headings, and remove the remark. If it really cannot be opened, keep the remark and run this tool with output again.", sentences: unreadFilings } } : {}),
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
 				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
 				...(lost.length ? { droppedButReal: { action: "Nothing was written yet. The draft listed these sources, this check found that they exist, and the report no longer lists them. Not having opened a source is no reason to remove it. Open each one, restore what the draft said about it if the source supports that, and save a fact for each figure. If you only confirm that it exists, list it with its title and link under `## Also mentioned`. Then run this tool with output again.", sources: lost } } : {}),
-				...(params.output ? { written: ok && !held && !leftOut.length && !unread.length && !lost.length ? written : `Nothing was written. ${lost.length ? "Look at droppedButReal first." : unread.length ? "Look at annualReportNotOpened first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
+				...(params.output ? { written: ok && !held && !leftOut.length && !unread.length && !unreadFilings.length && !lost.length ? written : `Nothing was written. ${unreadFilings.length ? "Look at filingsNotRead first." : lost.length ? "Look at droppedButReal first." : unread.length ? "Look at annualReportNotOpened first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
