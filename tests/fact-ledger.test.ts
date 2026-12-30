@@ -9,6 +9,7 @@ import { checkDraft, checkFact, type Fact, parseLedger, quantities, registerFact
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { figuresLeftOut } from "../extensions/research-tools/unsaved-figures.js";
 import { statesDate } from "../extensions/research-tools/periods.js";
 import { columnsOf } from "../extensions/research-tools/table-columns.js";
 
@@ -476,4 +477,29 @@ test("a calculation that code can repeat loses the label that says it was not re
 	assert.equal(label("Margin was 3.93% [our calculation, not repeated by code: 11,685 ÷ 297,247]."), "Margin was 3.93% [our calculation: 11,685 ÷ 297,247].");
 	assert.equal(label("Fees grew +15.8% (our calculation, not repeated by code: 4.4 ÷ 3.8 − 1 [F111111])."), "Fees grew +15.8% (our calculation: 4.4 ÷ 3.8 − 1 [F111111]).");
 	for (const text of ["Margin was 4.93% (our calculation, not repeated by code: 11,685 ÷ 297,247).", "Margin was 3.93% (our calculation, not repeated by code: 11,999 ÷ 305,318).", "The median was 3.93% (our calculation, not repeated by code: median of 12 values)."]) assert.equal(label(text), text);
+});
+
+test("a quote that runs on into the footnote still gets the table's column headings", () => {
+	const html = `Intro. <table><tr><td></td><td>52 Weeks</td><td>52 Weeks</td></tr><tr><td></td><td></td><td>Adjusted*</td></tr><tr><td>Total Company</td><td>8.4%</td><td>6.6%</td></tr></table>\n\n*Excluding gasoline prices. More text.`;
+	const markdown = "Intro.\n\n| | 52 Weeks | 52 Weeks Adjusted* |\n|---|---|---|\n| Total Company | 8.4% | 6.6% |\n\n*Excluding gasoline prices. More text.";
+	for (const page of [html, markdown]) {
+		const columns = columnsOf(page, page.indexOf("Total Company"), page.indexOf(" More text"));
+		assert.deepEqual(columns.map(({ figure, heading }) => [figure, /Adjusted/.test(heading)]), [["8.4%", false], ["6.6%", true]]);
+		assert.deepEqual(columnsOf(page, page.indexOf("More text"), page.length), []);
+	}
+});
+
+test("two shares are not given to two places", () => {
+	const facts = [{ claim: "", quote: "operations, which comprised 86% and 83% of net sales and operating income in 2026", source: PAPER }];
+	assert.equal(mixedMeasures("Costco depends on them (86% U.S./83% Canada of sales and operating income).", facts).length, 1);
+	assert.deepEqual(mixedMeasures("They are 86% and 83% of net sales and operating income; 86%/83% in 2026.", facts), []);
+	assert.deepEqual(mixedMeasures("Net sales (86%) and operating income (83%) come from there.", facts), []);
+});
+
+test("amounts near a searched term are shown when no fact carries them", () => {
+	const url = "https://example.com/10-k", draft = 'Full-year eCommerce growth is not disclosed (not found; searched for "full year", "eCommerce").';
+	const pages = [{ url, content: "Total 482,975 462,415 Of total net sales, approximately $99.6 billion, $79.3 billion and $65.4 billion related to eCommerce for fiscal 2026, 2025 and 2024. The full year brought $1.2 billion and $1.3 billion of tax." }];
+	assert.match(figuresLeftOut(draft, [], pages, quantities).map(({ passage }) => passage).join("\n"), /^[^\n]*\$99\.6 billion[^\n]*eCommerce[^\n]*$/);
+	assert.deepEqual(figuresLeftOut(draft, quantities("$99.6 billion"), pages, quantities), []);
+	assert.deepEqual(figuresLeftOut("Sales rose.", [], pages, quantities), []);
 });

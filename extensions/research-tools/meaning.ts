@@ -74,7 +74,10 @@ export function mixedMeasures(sentence: string, facts: Iterable<Cited>): string[
 		const pair = measuresOf(quote);
 		if (!pair || pair.first === pair.second || !has(pair.first) || !has(pair.second)) continue;
 		const names = [pair.of, pair.and].map((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(text));
-		if (names[0] !== names[1]) found.add(`${pair.first}% is of ${pair.of}, ${pair.second}% is of ${pair.and}`);
+		// "86% U.S./83% Canada of sales and operating income": what stands between the figures must name the first measure, or be only a connector.
+		const between = new RegExp(`(?<![\\d.])${pair.first.replace(".", "\\.")}\\s?%(.{1,60}?)(?<![\\d.])${pair.second.replace(".", "\\.")}\\s?%`).exec(text)?.[1] ?? "";
+		const relabelled = /\p{L}/u.test(between.replace(/\b(?:and|or|to|vs|versus|respectively)\b/gi, "")) && ![pair.of, pair.and].some((measure) => new RegExp(`\\b${lastWord(measure)}\\b`, "i").test(between));
+		if (names[0] !== names[1] || relabelled) found.add(`${pair.first}% is of ${pair.of}, ${pair.second}% is of ${pair.and}`);
 	}
 	return [...found];
 }

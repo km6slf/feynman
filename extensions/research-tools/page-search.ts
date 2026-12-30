@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -42,6 +42,15 @@ export function storedPages(id: string | undefined, cacheDir = cacheFolder()): {
 	try {
 		return arrayValue(recordValue(JSON.parse(readFileSync(resolve(cacheDir, `${id}.json`), "utf8"))).urls).map(recordValue).flatMap(({ url, title, content, error }) =>
 			typeof url === "string" && typeof content === "string" && !error ? [{ url, title: stringValue(title), content }] : []);
+	} catch {
+		return [];
+	}
+}
+
+/** The pages fetched in the last day, by the id that `storedPages` takes. */
+export function storedPageIds(cacheDir = cacheFolder()): string[] {
+	try {
+		return readdirSync(cacheDir).filter((name) => name.endsWith(".json") && Date.now() - statSync(resolve(cacheDir, name)).mtimeMs < DAY).map((name) => name.slice(0, -5));
 	} catch {
 		return [];
 	}

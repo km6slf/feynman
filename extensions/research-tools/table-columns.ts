@@ -11,12 +11,14 @@ const YEAR = /^(?:FY\s?)?(?:19|20)\d\d$/i;
 const FIGURE = /^[(+−–-]?\s?[$€£¥]?\s?\(?\d[\d,]*(?:\.\d+)?\s?\)?\s?%?\)?$/;
 const isFigure = (text: string): boolean => FIGURE.test(text) && !YEAR.test(text);
 
-/** The table around a place in the page, as rows of cells with the grid columns that they cover. */
-function tableAt(page: string, start: number, end: number): Row[] {
-	const open = page.toLowerCase().lastIndexOf("<table", start);
-	if (open >= 0 && page.toLowerCase().indexOf("</table", open) >= end) {
-		const close = page.toLowerCase().indexOf("</table", open);
-		return [...page.slice(open, close).matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<\/tr|<tr\b|$)/gi)].map((row) => {
+/** The tables that a place in the page touches, as rows of cells with the grid columns that they cover. A quote often runs on into the footnote. */
+function tablesAt(page: string, start: number, end: number): Row[][] {
+	const lower = page.toLowerCase(), tables: Row[][] = [];
+	for (let open = Math.max(0, lower.lastIndexOf("<table", start)); open >= 0 && open < end; open = lower.indexOf("<table", open + 1)) {
+		if (!lower.startsWith("<table", open)) continue;
+		const stop = lower.indexOf("</table", open), close = stop < 0 ? page.length : stop;
+		if (close <= start) continue;
+		tables.push([...page.slice(open, close).matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<\/tr|<tr\b|$)/gi)].map((row) => {
 			let column = 0;
 			const cells = [...row[1]!.matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)(?=<\/t[dh]|<t[dh]\b|$)/gi)].map((cell) => {
 				const from = column;
@@ -24,24 +26,29 @@ function tableAt(page: string, start: number, end: number): Row[] {
 				return { text: clean(cell[2]!), from, to: column };
 			});
 			return { start: open + row.index, end: open + row.index + row[0].length, cells };
-		});
+		}));
 	}
+	if (tables.length) return tables;
 	// Markdown: the lines around the place that contain cell borders.
-	const lines: Row[] = [];
+	let lines: Row[] = [];
 	let at = 0;
 	for (const line of page.split("\n")) {
 		const row = { start: at, end: at + line.length, cells: [] as Cell[] };
 		at += line.length + 1;
 		if ((line.match(/\|/g)?.length ?? 0) > 1) lines.push({ ...row, cells: line.trim().replace(/^\||\|$/g, "").split("|").map((text, index) => ({ text: clean(text).replace(/^:?-{2,}:?$/, "").replace(/\*\*/g, ""), from: index, to: index + 1 })) });
-		else if (row.start > end) break;
-		else lines.length = 0;
+		else { if (lines.length && lines.at(-1)!.end > start) tables.push(lines); lines = []; if (row.start > end) break; }
 	}
-	return lines;
+	return lines.length && lines.at(-1)!.end > start ? [...tables, lines] : tables;
 }
 
 /** The column headings of the figures in the table rows that a quote covers. Empty outside a table or without headings. */
 export function columnsOf(page: string, start: number, end: number): Column[] {
-	const rows = tableAt(page, start, end), found: Column[] = [];
+	const found = tablesAt(page, start, end).flatMap((rows) => columnsIn(rows, start, end));
+	return found.some(({ heading }) => heading) ? found.slice(0, 40) : [];
+}
+
+function columnsIn(rows: Row[], start: number, end: number): Column[] {
+	const found: Column[] = [];
 	const isData = (row: Row) => row.cells.some(({ text }) => isFigure(text));
 	for (const [index, row] of rows.entries()) {
 		if (row.end <= start || row.start >= end || !isData(row)) continue;
@@ -59,7 +66,7 @@ export function columnsOf(page: string, start: number, end: number): Column[] {
 			found.push({ figure: cell.text, heading });
 		}
 	}
-	return found.some(({ heading }) => heading) ? found.slice(0, 40) : [];
+	return found;
 }
 
 export const showColumns = (columns: Column[]): string => columns.map(({ figure, heading }) => `${figure} = ${heading || "(no heading)"}`).join("; ");

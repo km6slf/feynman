@@ -7,11 +7,12 @@ import { Type } from "typebox";
 
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate } from "./calculations.js";
-import { readingRecord, searchedTerms } from "./page-search.js";
+import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, nearestPassage, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, statesDate } from "./periods.js";
 import { foreignSubjects, measuresOf, mixedMeasures, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
+import { figuresLeftOut } from "./unsaved-figures.js";
 import { type Column, columnsOf, showColumns, swappedLabels } from "./table-columns.js";
 
 export type Fact = {
@@ -255,9 +256,11 @@ function link(source: string): string {
 	return key.startsWith("arxiv:") ? `https://arxiv.org/abs/${key.slice(6)}` : key.startsWith("doi:") ? `https://doi.org/${key.slice(4)}` : source;
 }
 
+const savedQuantities = (facts: Map<string, Fact>): Quantity[] => [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
+
 /** Replaces fact IDs with numbered citations and builds Sources and the evidence file from the ledger. */
 export function renderReport(markdown: string, facts: Map<string, Fact>): { report: string; evidence: string } {
-	const saved = [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
+	const saved = savedQuantities(facts);
 	const confirmed = confirmLabels(withTags(markdown, facts), saved, quantities), lines = confirmed.text.split("\n");
 	const from = lines.findIndex((line) => /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography)\b/i.test(line));
 	if (from >= 0) {
@@ -369,6 +372,7 @@ export async function removeInventedAddresses(cwd: string, sources: string[], re
 }
 
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
+	const shownLeftOut = new Set<string>();
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	pi.on("tool_result", async (event, ctx) => {
 		if (!/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
@@ -444,7 +448,11 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				heldFor.set(held.path, { reviews, last: held.review });
 				if (reviews > 2) { warning = "> **Review incomplete:** the reviewer did not check every comparison or every part of the question. Check the conclusions against the figures yourself.\n\n"; held = undefined; }
 			}
-			if (ok && params.output && !held) {
+			// Shown once: the agent decides whether a passage answers the question.
+			const sources = new Set([...facts.values()].map((fact) => sourceKey(fact.source)));
+			const leftOut = ok && params.output && !held ? figuresLeftOut(markdown, savedQuantities(facts), storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => sources.has(sourceKey(url))), quantities).filter(({ passage }) => !shownLeftOut.has(passage)) : [];
+			for (const { passage } of leftOut) shownLeftOut.add(passage);
+			if (ok && params.output && !held && !leftOut.length) {
 				const rendered = renderReport(markdown, facts), evidence = rendered.evidence;
 				const report = warning ? rendered.report.replace(/^(# .*\n+)?/, (title) => `${title}${warning}`) : rendered.report;
 				const reportPath = at(ctx?.cwd, params.output), evidencePath = reportPath.replace(/(?:\.md)?$/, ".evidence.md");
@@ -459,7 +467,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
-				...(params.output ? { written: ok && !held ? written : `Nothing was written. ${held ? "Complete the review first." : "Fix the problems above first."}` } : {}),
+				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
+				...(params.output ? { written: ok && !held && !leftOut.length ? written : `Nothing was written. ${held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
