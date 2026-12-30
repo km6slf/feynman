@@ -85,7 +85,9 @@ export function wrongYears(sentence: string, claims: string[], header?: string):
 		for (const match of claim.matchAll(/(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:\.\d+)?/gu)) {
 			const key = figureKey(match[0], claim.slice(match.index + match[0].length));
 			// "FY2026 sales $706B vs $674B" leaves the year of the second figure open: it is usually the year before.
-			const compared = new Set(years).size === 1 && /\b(?:vs\.?|versus|compared (?:with|to)|(?:up|down) from)\s*[$€£]?$/i.test(claim.slice(0, match.index));
+			const before = claim.slice(0, match.index);
+			// The same goes for every figure after "Prior year: net sales $269,912, fees $5,323".
+			const compared = new Set(years).size === 1 && (/\b(?:vs\.?|versus|compared (?:with|to)|(?:up|down) from)\s*[$€£]?$/i.test(before) || /\b(?:prior|previous|preceding)[\s-](?:fiscal[\s-])?year\b/i.test(before));
 			known.set(key, new Set([...(known.get(key) ?? []), ...(years.length ? years : ["any"]), ...(compared ? [String(Number(years[0]) - 1)] : [])]));
 		}
 	}
