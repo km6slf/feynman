@@ -126,7 +126,7 @@ const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|
  */
 export const isExclusive = (sentence: string): boolean => EXCLUSIVE.test(sentence.replace(TAGS, "").replace(/\*+/g, ""));
 
-const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\bhard(?:er)? to diversify\b/gi;
+const RISK_RANK = /\b(?:more|greater|higher|less|lower|fewer|bigger|larger|smaller|heavier|lighter|wider|broader|narrower)\s+(?:[\w/-]+\s+){0,3}(?:risks?|exposure)\b|\b(?:more|less)\s+(?:[\w-]+-(?:sensitive|exposed)|risky|vulnerable|exposed)\b|\bhard(?:er)? to diversify\b/gi;
 const OWN_VIEW = /\b(?:our|my)\s+(?:own\s+)?(?:judge?ment|view|opinion|interpretation|assessment|inference)\b/i;
 
 /**

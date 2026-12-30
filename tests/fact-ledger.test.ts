@@ -719,6 +719,7 @@ test("a ranking of risks needs a fact that says it, or a label as the writer's j
 	const count = (text: string) => rankedRisks(text, facts).length;
 	assert.equal(count("Bolt is larger and faces more execution/tariff risk [F111111]."), 1);
 	assert.equal(count("Its risks are more execution-sensitive."), 1);
+	assert.equal(count("Bolt has a warehouse arm, and heavier exposure to tariffs. It discloses a wider risk set."), 2);
 	assert.equal(count("Bolt faces more tariff risk (our judgment: it imports more)."), 0);
 	assert.equal(count("Smaller models carry a higher risk [F111111]."), 0);
 	assert.equal(count("Both disclose tariff risk; more details follow."), 0);
