@@ -310,6 +310,13 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 			if (message.role === "toolResult") captureSourceText(texts, { toolName: message.toolName, input: inputs.get(message.toolCallId) ?? {}, content: message.content, details: message.details, isError: message.isError }, ctx.cwd);
 		}
 	});
+	// The raw code of a web page has markup between the cells of its tables: a search for "Operating income 29,825" finds nothing.
+	pi.on("tool_call", (event) => {
+		if (event.toolName !== "fetch_content") return;
+		const input = event.input as { mode?: unknown; url?: unknown; urls?: unknown };
+		const urls = [input.url, ...(Array.isArray(input.urls) ? input.urls : [])].filter((url) => typeof url === "string" && url);
+		if (input.mode === "raw" && urls.length && urls.every((url) => /\.x?html?(?:[?#]|$)/i.test(url as string))) input.mode = "readable";
+	});
 	// Long pages push earlier ones out of the model's context, so findings that wait are read twice.
 	let unsaved = 0;
 	pi.on("tool_result", (event, ctx) => {

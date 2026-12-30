@@ -802,3 +802,14 @@ test("a count from a table in thousands keeps its scale", () => {
 	assert.deepEqual(lostScale("It runs 10,955 stores [F0dbd68].", facts), []);
 	assert.deepEqual(lostScale("Growth was 10.1% (our calculation from [F0dbd68]: $297,247 ÷ $269,912 − 1).", facts), []);
 });
+
+test("web pages are opened as text, not as raw code", () => {
+	let hook: (event: unknown) => unknown = () => undefined;
+	registerSourceCapture({ on: (name: string, handler: typeof hook) => { if (name === "tool_call") hook = handler; } } as never);
+	const mode = (input: Record<string, unknown>, toolName = "fetch_content") => { hook({ toolName, input }); return input.mode; };
+	assert.equal(mode({ mode: "raw", url: "https://example.com/report-2026.htm" }), "readable");
+	assert.equal(mode({ mode: "raw", urls: ["https://example.com/a.html", "https://example.com/b.html?x=1"] }), "readable");
+	assert.equal(mode({ mode: "raw", url: "https://example.com/facts.json" }), "raw");
+	assert.equal(mode({ mode: "raw", urls: ["https://example.com/a.html", "https://example.com/facts.json"] }), "raw");
+	assert.equal(mode({ url: "https://example.com/a.html" }), undefined);
+});
