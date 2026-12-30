@@ -10,7 +10,7 @@ import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDi
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
@@ -165,9 +165,11 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const minor = missingFrom(stated.filter((item) => item.minor), known);
 	const measures = measuresOf(quote);
 	const lostColumns = lostColumnsNote(claim, quote, columns);
+	const subject = subjectBefore(text, withoutTags(entry.text.slice(Math.max(0, at.start - 3000), at.start)), withoutTags(entry.text.slice(at.end, at.end + 600)));
 	const notes = [
 		...(lostColumns ? [lostColumns] : []),
 		...(period.note ? [period.note] : []),
+		...(subject ? [subject] : []),
 		...(measures ? [`${measures.first}% is of ${measures.of} and ${measures.second}% is of ${measures.and}. Keep the two apart in the text.`] : []),
 		...(columns.length ? [`Columns in this table: ${showColumns(columns)}. Check that the claim gives each figure its own period and label.`] : []),
 		...(minor.length ? [`The quote does not contain ${minor.join(", ")} from the claim. Check that the source supports it.`] : []),

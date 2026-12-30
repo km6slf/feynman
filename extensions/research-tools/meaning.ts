@@ -143,6 +143,13 @@ export function omittedFigures(sentence: string): string[] {
 		? ["figures are left out because they were not checked. Put them back: open a source that states them and save the fact, or keep them with (not checked against the full text)"] : [];
 }
 
+/** "Additionally, growth was partially offset by lower fuel sales" does not say whose growth: that is a segment, named only before the quote. */
+export function subjectBefore(quote: string, before: string, after = ""): string | undefined {
+	if (/^\W*(?:IT|It is (?:difficult|possible|likely|unclear))\s/.test(quote) || !/^\W*(?:additionally|in addition|furthermore|moreover|also|however|(?:this|these|those|they|it|its|their)\s|such\s|the (?:increase|decrease|decline|growth|change)s?\s)/i.test(quote)) return undefined;
+	const text = before.replace(/\s+/g, " ").trim().slice(-700), next = after.replace(/\s+/g, " ").trim().slice(0, 160);
+	return text.length < 20 ? undefined : `The quote starts in the middle of a passage and may be about one segment, group or product only. The source around it: "…${text} […] ${next}…". If that names a part of the company or study, name it in the claim and in the text.`;
+}
+
 const MARGIN_RANK = /(?<!\b(?:may|can|could|will|would|might|to|and|or|that|which) )\b(?:(?:much |far |significantly |clearly |structurally )?(?:higher|lower|better|superior|thin(?:ner)?|fatter|wider|richer|stronger|weaker)[- ](?:absolute |operating |profit |net )*margins?|margins? (?:is|are|was|were) (?:much |far |well )?(?:higher|lower|above|below|thinner|better)|(?:far |well )?(?:above|below) \p{Lu}[\p{L}'’]+ (?:much )?(?:higher |lower )?(?:operating )?margins?)\b/iu;
 
 /** "Bolt is the higher-margin business", in a report whose own table says 3.9% against 4.2%. The two figures have to stand beside the claim. */
