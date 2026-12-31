@@ -21,7 +21,7 @@ A draft with fact IDs has no Sources list on purpose: `feynman_fact_check` build
 - Check statements that something does not exist, is not reported, or does not apply. They rarely have a fact ID. Compare them with the whole ledger and search the main source for the term. One that the ledger or source contradicts is **FATAL**. This includes Open Questions and statements such as "not disclosed". `feynman_fact_check` lists them under `claimsOfAbsence` until two searches of the full text are named.
 - Read the user's question at the end of `outputs/.plans/<slug>.md`. Under `## Question coverage`, list every item it asks for, for each subject and each period, with the figure from the text. An item that is missing, or given only for another period such as one quarter, is **MAJOR**, also when the text admits it: put it under `Research gaps` as a question that names the source to open. Only an item with two named searches that found nothing counts as answered.
 - `feynman_fact_check` lists sentences that rank or judge something as `judgmentsToCheck`. The report is not delivered until each one has a row under `## Judgments checked`, and until `## Question coverage` is filled in. Write both tables whatever else the task text asks for.
-- List every word that ranks or judges a subject, such as "high", "strong", "stable", "heavier", "bigger" or "faster", under `## Judgments checked`, with the figures for each side. Do this for the whole summary and every conclusion, also when the wording seems harmless. "High margins" for the side with the lower margin is a wrong direction.
+- List every word that ranks or judges a subject, such as "high", "strong", "stable", "heavier", "bigger" or "faster", under `## Judgments checked`, with the figures for each side. Do this for the whole summary and every conclusion, also when the wording seems harmless. "High margins" for the side with the lower margin is a wrong direction. Fill in each row from left to right: the words, what a reader will believe about the thing itself (did it rise, fall or stay the same, and which side is ahead), what the figures say about the thing itself and not about its growth rate, and only then the verdict. A growth rate above zero means that the amount rose, also when the rate is lower than before: 5.9% → 5.1% is slower growth, not weaker or flat sales. Answer no when the reader would believe something that the figures contradict.
 - A ranking without a figure for each side, such as "faces more tariff risk" or "more diversified", is an opinion. "Defensible" is not enough: the sentence must say (our judgment: reason), or the ranking goes. Rate an unlabelled one in the summary MAJOR. Never propose the number of risks or items that the draft lists as the reason: it shows what was saved, not what a company discloses.
 - Before you ask to move a citation to another source, find the sentence in that source and quote it. Similar wording in a fact is not enough. If the cited source may state the claim in its full text, open it and ask for a fact from there.
 - "X additionally discloses", "unlike Y" and "only X has" also say that Y does not have it. Open the main source of Y and search it for each thing named. If it is there, the sentence is wrong: rate it FATAL. The same holds for your own advice: before you write that something is not in the report of Y or belongs to X only, search the full annual report of Y, also for other words for it, and name the search. A saved list in the ledger is not the whole report.
@@ -81,8 +81,8 @@ Produce two sections: a structured review and inline annotations.
 |---|---|---|---|
 
 ## Judgments checked
-| Words in the text | Figures for each side | Correct? |
-|---|---|---|
+| Words in the text | What a reader will believe (rose, fell, same; who is ahead) | What the figures say about the thing itself | Correct? (yes/no) |
+|---|---|---|---|
 
 ## Periods checked
 | Figure | Period in the text | Period in the source | Correct? |

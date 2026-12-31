@@ -3,7 +3,7 @@ import { basename, dirname, resolve } from "node:path";
 
 import { QUESTION_HEADING } from "./plan-check.js";
 
-const JUDGING = /\b(?:high(?:er|est)?|low(?:er|est)?|large(?:r|st)|small(?:er|est)?|bigger|biggest|strong(?:er|est)?|weak(?:er|est)?|fast(?:er|est)|slow(?:er|est)|quick(?:er|est)|flat|stable|steady|steadily|heav(?:y|ier|iest)|better|best|worse|worst|superior|inferior|robust|modest|accelerating|decelerating|outperform(?:s|ed|ing)?|underperform(?:s|ed|ing)?)\b/gi;
+const JUDGING = /\b(?:high(?:er|est)?|low(?:er|est)?|large(?:r|st)|small(?:er|est)?|bigger|biggest|strong(?:er|est)?|weak(?:er|est)?|fast(?:er|est)|slow(?:er|est)|quick(?:er|est)|flat|sideways|stagnant|unchanged|stable|steady|steadily|heav(?:y|ier|iest)|better|best|worse|worst|superior|inferior|robust|modest|accelerating|decelerating|outperform(?:s|ed|ing)?|underperform(?:s|ed|ing)?)\b/gi;
 const CONCLUDES = /summary|abstract|overview|conclusion|synthesis|observation|takeaway|key finding|bottom line|verdict|comparison|implication/i;
 
 export type Judgment = { line: number; words: string[]; text: string };
@@ -68,7 +68,7 @@ export function reviewGaps(review: string, judgments: Judgment[], hasQuestion: b
 	if (!judgments.length) return gaps;
 	// One word that the review leaves out of an otherwise judged sentence is no reason for another round.
 	const open = filled(/judg(?:e)?ments checked/i) ? judgments.filter(({ words }) => { const open = words.filter((word) => !new RegExp(`\\b${word}\\b`).test(said)).length; return open === words.length || open > 1; }) : judgments;
-	if (open.length) gaps.push(`\`## Judgments checked\`: a row with the figures of each side for these sentences:\n${open.map(({ words, text }) => `  - ${words.map((word) => `"${word}"`).join(", ")} in: ${text}`).join("\n")}`);
+	if (open.length) gaps.push(`\`## Judgments checked\`: one row for each of these sentences: the words, what a reader will believe about the thing itself, what the figures of each side say about it (not about its growth rate), and yes or no:\n${open.map(({ words, text }) => `  - ${words.map((word) => `"${word}"`).join(", ")} in: ${text}`).join("\n")}`);
 	return gaps;
 }
 
