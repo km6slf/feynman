@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { figuresInstead } from "./figure-search.js";
+import { figuresInstead, figuresOnOpening } from "./figure-search.js";
 import { keepPages, logSearch, missingPassages, storedPages } from "./page-search.js";
 import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
 
@@ -334,11 +334,11 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	});
 	// Long pages push earlier ones out of the model's context, so findings that wait are read twice.
 	let unsaved = 0;
-	const opened = new Set<string>();
+	const opened = new Set<string>(), listed = new Set<string>();
 	pi.on("tool_result", (event, ctx) => {
 		if (!event.isError) logSearch(event as unknown as ToolResult);
 		if (/^(?:fetch_content|web_search)$/.test(event.toolName)) keepPages();
-		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult) ?? figuresInstead(event as unknown as ToolResult);
+		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult) ?? figuresInstead(event as unknown as ToolResult) ?? figuresOnOpening(event as unknown as ToolResult, ctx.cwd, listed);
 		const complete = extra ? [...event.content, { type: "text" as const, text: extra }] : event.content;
 		captureSourceText(texts, { ...event, content: complete } as unknown as ToolResult, ctx.cwd);
 		const note = repeatNote(event as unknown as ToolResult, opened);

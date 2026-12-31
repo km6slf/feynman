@@ -1,18 +1,22 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { logSearch, storedPageIds, storedPages } from "./page-search.js";
+import { QUESTION_HEADING } from "./plan-check.js";
 import { withoutTags } from "./source-text.js";
 
 type Page = { url: string; title?: string; content: string };
-export type FigurePassage = { source: string; document: string; text: string; score: number };
+export type FigurePassage = { source: string; document: string; text: string; sentence: string; score: number };
 
 const FIGURE = /[$€£¥]\s?\d|\d\s?(?:%|percent\b|(?:thousand|million|billion|trillion)\b)|\b\d{1,3},\d{3}\b/i;
 const AMOUNT = /[$€£¥]\s?\d[\d.,]*|\d[\d.]*\s?%/g;
 /** Words that name a form of figure, not its subject: nearly every sentence of a report has one of them. */
 const COMMON = new Set("sales sale revenue revenues growth income total net other company percent percentage figure amount amounts year annual measure number share rate and the for per its with from".split(" "));
 const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)", FULL_YEAR = /\bfiscal(?: year)? 20\d\d|full[- ]year|5[23] weeks|\b(?:in|during|for) 20\d\d/i;
-const BEFORE = 200, AFTER = 260, MAX_CHARS = 14_000;
+const LONG = 60_000, BEFORE = 200, AFTER = 260, MAX_CHARS = 14_000;
 
 const stem = (word: string) => word.replace(/(?:ship|s)$/, "");
 export const topicWords = (topic: string): string[] =>
@@ -51,10 +55,11 @@ export function figurePassages(topic: string, pages: Page[], subject = "", maxCh
 			seen.add(key);
 			const lower = passage.toLowerCase(), after = text.slice(match.index, match.index + match[0].length + 120);
 			// Only sentences that name the topic count: the first one often just says how a figure is recorded, and the next one gives it.
-			const own = passage.split(/[.;•]\s/).filter((sentence) => words.some((word) => sentence.toLowerCase().includes(word)));
-			const best = Math.max(0, ...own.map((sentence) => Math.min(3, new Set(sentence.match(AMOUNT) ?? []).size) + (/respectively/i.test(sentence) ? 2 : 0) + (stated.test(sentence) ? 4 : 0)));
+			// The point in "U.S." ends no sentence.
+			const own = passage.split(/(?<!\b\p{Lu})[.;•]\s/u).filter((sentence) => words.some((word) => sentence.toLowerCase().includes(word)));
+			const values = own.map((sentence) => Math.min(3, new Set(sentence.match(AMOUNT) ?? []).size) + (/respectively/i.test(sentence) ? 2 : 0) + (stated.test(sentence) ? 4 : 0)), best = Math.max(0, ...values);
 			const score = 3 * words.filter((word) => lower.includes(word)).length + (FULL_YEAR.test(passage) ? 2 : 0) + (FIGURE.test(after) ? 2 : 0) + best - (/quarter|\bQ[1-4]\b|1[23] weeks/i.test(passage) ? 2 : 0);
-			found.push({ source: page.url, document, text: passage.trim(), score });
+			found.push({ source: page.url, document, text: passage.trim(), sentence: (own[values.indexOf(best)] ?? passage).trim(), score });
 		}
 	}
 	found.sort((left, right) => right.score - left.score);
@@ -75,6 +80,46 @@ export function figuresInstead(event: { toolName: string; input: Record<string, 
 	if (event.toolName !== "get_search_content" || !terms.length || details.matchCount !== 0 || typeof id !== "string" || typeof details.url !== "string") return undefined;
 	const { passages, words } = figurePassages(terms.join(" "), storedPages(id, cacheDir).filter((page) => page.url === details.url), "", 3500);
 	return passages.length ? `Your words do not stand together in this document, but it has these figures near ${words.map((word) => `"${word}"`).join(" or ")} (feynman_figure_search shows more, from all opened documents):\n\n${passages.map((item) => `- …${item.text}…`).join("\n")}` : undefined;
+}
+
+const NOT_A_FIGURE = /\b(?:risks?|filings?|releases?|sources?|figures?|companies|company|reports?)\b/i;
+
+/** The measures that a question names: "revenue, operating margin and membership fee income" gives the last two, because "revenue" alone stands everywhere. */
+export function measuresIn(question: string): string[] {
+	return [...new Set(question.split(/[:;,.?!()\n]|\band\b|\bor\b|\bversus\b|\bvs\b/i).map((part) => part.trim().replace(/^(?:the|main|their|its|each)\s+/i, "")))]
+		.filter((part) => part.split(/\s+/).length <= 5 && !/\p{Lu}\p{Ll}/u.test(part) && !NOT_A_FIGURE.test(part) && topicWords(part).length > 0 && topicWords(part).length <= 3).slice(0, 8);
+}
+
+/** For a long document that was just opened: the figures for each measure of the question. The agent sees only its first pages otherwise. */
+export function figuresForQuestion(question: string, page: Page, each = 1700): string | undefined {
+	if (page.content.length < LONG) return undefined;
+	const parts = measuresIn(question).flatMap((measure) => {
+		let size = 0;
+		const lines = [...new Set(figurePassages(measure, [page]).passages.map((item) => item.sentence.slice(0, 340)))].filter((line) => FIGURE.test(line) && (size += line.length) <= each);
+		return lines.length ? [`${measure}:\n${lines.map((line) => `- …${line}…`).join("\n")}`] : [];
+	});
+	return parts.length ? `[From Feynman] This document is long. It has these figures for the measures in the user's question. Save those that answer it, with their period. feynman_figure_search shows more.\n\n${parts.join("\n\n")}` : undefined;
+}
+
+/** The question at the end of the newest plan or brief of this project, written there by the plan check. */
+export function projectQuestion(cwd: string): string {
+	const dir = resolve(cwd, "outputs", ".plans");
+	try {
+		const newest = readdirSync(dir).filter((name) => name.endsWith(".md")).map((name) => resolve(dir, name)).sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs)[0];
+		return newest ? (readFileSync(newest, "utf8").split(QUESTION_HEADING)[1] ?? "").trim().split(/\n\n(?=The report must cover|Answer your part)/)[0]! : "";
+	} catch {
+		return "";
+	}
+}
+
+/** Adds the figures for the question to the first opening of each long document. Works for every mode, also one that returns a short answer. */
+export function figuresOnOpening(event: { toolName: string; details?: unknown }, cwd: string, shown: Set<string>, cacheDir?: string): string | undefined {
+	const id = (event.details as { responseId?: unknown } | undefined)?.responseId;
+	if (event.toolName !== "fetch_content" || typeof id !== "string") return undefined;
+	const page = storedPages(id, cacheDir).find((item) => item.content.length >= LONG && !shown.has(item.url)), question = page && projectQuestion(cwd);
+	if (!page || !question) return undefined;
+	shown.add(page.url);
+	return figuresForQuestion(question, page);
 }
 
 export function registerFigureSearchTool(pi: ExtensionAPI): void {
