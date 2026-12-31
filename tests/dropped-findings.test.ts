@@ -45,3 +45,15 @@ test("an agent that removes a real source is told at once, and only once", async
 	assert.match((await edit(`# Bolts\n\nRoe counts nuts.\n\n${list}`))!, /1\. Doe et al\.[^\n]*\n {2}It exists as: Searching for Bolts in Shops: A Study$/);
 	assert.equal(await edit(`# Bolts\n\nRoe counts all nuts.\n\n${list}`), undefined);
 });
+
+test("a source without a link is looked up by its title", async () => {
+	globalThis.fetch = async (input) => new URL(String(input)).hostname === "api.crossref.org"
+		? Response.json({ message: { items: [{ title: ["Torque: Rethinking Bolt Strength Limits"], DOI: "10.1/1" }] } })
+		: new Response("", { status: 503 });
+	const entries = (first: string) => `## Sources\n${first}\n2. Provable Bolt Strength Limits (Bolts 2025) — proceedings.example.org`;
+	const found = async (first: string) => (await droppedRealSources(`# Bolts\n\n${entries(first)}`, "# Bolts\n\n## Sources\n2. Provable Bolt Strength Limits (Bolts 2025) — proceedings.example.org")).map(({ foundTitle }) => foundTitle);
+	assert.deepEqual(await found("1. Torque: Rethinking Bolt Strength Limits (Bolts 2025) — proceedings.example.org"), ["Torque: Rethinking Bolt Strength Limits"]);
+	const listed = await droppedRealSources(`# Bolts\n\n${entries("1. Torque: Rethinking Bolt Strength Limits (Bolts 2025) — proceedings.example.org")}`, "# Bolts\n\n## Sources\n1. 2025. Torque: Rethinking Bolt Strength Limits. https://archive.example/torque.pdf\n2. Provable Bolt Strength Limits. https://archive.example/p.pdf");
+	assert.deepEqual(listed, [], "both are listed with a link");
+	assert.deepEqual(await found("1. Torque of Bridges: Rethinking Training Budgets (Bolts 2025) — proceedings.example.org"), []);
+});

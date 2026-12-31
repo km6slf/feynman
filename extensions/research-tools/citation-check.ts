@@ -157,8 +157,9 @@ function droppedEntries(baseline: string, current: string): SourceEntry[] {
 	const keys = (entry: SourceEntry) => [entry.arxivId, entry.doi?.toLowerCase(), ...entry.urls.map(sourceKey)].filter(Boolean);
 	const kept = parseSourceEntries(current), keptKeys = new Set(kept.flatMap(keys)), keptWords = kept.map(({ text, arxivId }) => ({ words: titleWords(text), arxivId }));
 	return [...parseSourceEntries(baseline), ...onlyInText(baseline).filter(({ arxivId }) => !current.includes(arxivId!))].filter((entry) => {
-		const wanted = [...titleWords(entry.text)];
-		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => !(entry.arxivId && other.arxivId) && wanted.filter((word) => other.words.has(word)).length >= wanted.length * (entry.arxivId ? 0.85 : 0.6)));
+		// Without a link, only the title tells two studies apart: the venue and its site stand in many entries.
+		const wanted = [...titleWords(entry.hasUrl ? entry.text : titlePart(entry.text))];
+		return !keys(entry).some((key) => keptKeys.has(key)) && !(wanted.length > 2 && keptWords.some((other) => !(entry.arxivId && other.arxivId) && wanted.filter((word) => other.words.has(word)).length >= wanted.length * (entry.arxivId || !entry.hasUrl ? 0.85 : 0.6)));
 	});
 }
 
@@ -202,22 +203,40 @@ async function registeredTitle(entry: string, attempts = 2): Promise<string | un
 	}
 }
 
+/** The part of a source entry with the most words, without what stands in brackets. */
+const titlePart = (entry: string) => entry.replace(LIST_ITEM, "").replace(/\([^)]*\)/g, " ").split(/\s[—–-]\s/).sort((left, right) => wordsOf(right).length - wordsOf(left).length)[0]?.trim() ?? "";
+
+/** "Kinetics: Rethinking Test-Time Scaling Laws (NeurIPS 2025) — proceedings.neurips.cc" has no link and no author. Then nearly the whole title has to agree. */
+async function titleInIndexes(entry: string): Promise<string | undefined> {
+	const part = titlePart(entry);
+	// "LLMs" is written out in many titles.
+	const wanted = wordsOf(part).filter((word) => word !== "llms");
+	if (wanted.length < 4) return undefined;
+	const search = (source: "crossref" | "arxiv") => testableScienceDatabases.scienceDatabaseSearch({ source, query: part }).then((result) => arrayValue(result.results).slice(0, 5).map((item) => toRecord(item)?.title), () => []);
+	for (const source of ["crossref", "arxiv"] as const) {
+		const found = (await search(source)).find((title) => { const known = new Set(words(title ?? "")); return wanted.filter((word) => known.has(word) || known.has(word.replace(/s$/, ""))).length >= wanted.length * 0.9; });
+		if (found) return found;
+	}
+	return undefined;
+}
+
 async function realAmongDropped(dropped: SourceEntry[]): Promise<{ entry: string; foundTitle: string }[]> {
 	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 	const linkOnly = dropped.filter((entry) => !entry.arxivId && !entry.doi && entry.urls.length).slice(0, MAX_URL_CHECKS);
+	const noLink = dropped.filter((entry) => !entry.arxivId && !entry.doi && !entry.urls.length).slice(0, MAX_URL_CHECKS);
 	const [arxiv, dois, titles] = await Promise.all([
 		lookUpArxiv(unique(dropped.map((entry) => entry.arxivId))), lookUpDois(unique(dropped.map((entry) => entry.doi))),
-		Promise.all(linkOnly.map(async (entry) => {
+		Promise.all([...noLink.map(async (entry) => [entry, await titleInIndexes(entry.text)] as const), ...linkOnly.map(async (entry) => {
 			const title = await pageTitle(entry.urls[0]!), known = new Set(words(title ?? "")), cited = wordsOf(entry.text);
 			return [entry, title && cited.filter((word) => known.has(word)).length >= Math.max(1, cited.length * 0.3) ? title : await registeredTitle(entry.text)] as const;
-		})).then((pairs) => new Map(pairs)),
+		})]).then((pairs) => new Map(pairs)),
 	]);
 	return dropped.flatMap((entry) => {
 		const record = entry.arxivId ? arxiv.get(entry.arxivId) : entry.doi ? dois.get(entry.doi) : undefined, cited = wordsOf(entry.text);
 		const title = record && typeof record === "object" ? (looksLikeAnotherPaper(entry.text, record) ? undefined : record.title) : titles.get(entry);
 		const known = new Set(words(title ?? ""));
 		// Titles of linked pages were compared above. A registered title agrees with the entry in more ways than this count.
-		if (!title || !record && !linkOnly.includes(entry) && cited.filter((word) => known.has(word)).length < Math.max(1, cited.length * 0.3)) return [];
+		if (!title || !record && !linkOnly.includes(entry) && !noLink.includes(entry) && cited.filter((word) => known.has(word)).length < Math.max(1, cited.length * 0.3)) return [];
 		return [{ entry: entry.text.slice(0, 300), foundTitle: title }];
 	});
 }
@@ -240,7 +259,7 @@ function silentEntries(baseline: string, current: string): SourceEntry[] {
 	const bodyOf = (markdown: string) => { const list = new Set(splitSources(markdown).sources.map(({ line }) => line)); return markdown.split("\n").filter((_, index) => !list.has(index + 1)).join("\n"); };
 	const before = bodyOf(baseline), now = bodyOf(current), listed = parseSourceEntries(current);
 	return parseSourceEntries(baseline).filter((entry) => {
-		const author = /\p{Lu}[\p{L}'’-]+/u.exec(entry.text.replace(LIST_ITEM, ""))?.[0], same = listed.find((other) => other.urls.some((url) => entry.urls.some((own) => sourceKey(own) === sourceKey(url))) || Boolean(entry.arxivId) && other.arxivId === entry.arxivId);
+		const author = /\p{Lu}[\p{L}'’-]+/u.exec(entry.text.replace(LIST_ITEM, ""))?.[0], same = listed.find((other) => other.urls.some((url) => entry.urls.some((own) => sourceKey(own) === sourceKey(url))) || Boolean(entry.arxivId) && other.arxivId === entry.arxivId || !entry.hasUrl && other.text.replace(LIST_ITEM, "") === entry.text.replace(LIST_ITEM, ""));
 		if (!author || !same || !new RegExp(`\\b${author}\\b`, "u").test(before) || new RegExp(`\\b${author}\\b`, "u").test(now)) return false;
 		const number = /^\s*\[?(\d+)/.exec(same.text)?.[1];
 		const cited = number !== undefined && [...now.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\](?!\()/g)].some(([, list]) => list!.split(/\s*,\s*/).some((part) => { const [from, to = from] = part.split(/\s*[–-]\s*/).map(Number); return Number(number) >= from! && Number(number) <= to!; }));

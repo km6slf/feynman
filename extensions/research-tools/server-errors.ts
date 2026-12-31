@@ -14,6 +14,19 @@ export async function notedAs(cwd: string, url: string): Promise<string | undefi
 	return undefined;
 }
 
+/** The line of the notes' source lists that has the words of a title and an address. */
+export async function noteForTitle(cwd: string, title: string): Promise<string | undefined> {
+	const drafts = resolve(cwd, "outputs", ".drafts"), wordsIn = (text: string) => text.toLowerCase().match(/[a-z]{4,}/g) ?? [], wanted = [...new Set(wordsIn(title))];
+	for (const name of (await readdir(drafts).catch(() => [] as string[])).filter((entry) => /-research-[\w-]+\.md$/.test(entry))) {
+		const found = (await readFile(resolve(drafts, name), "utf8").catch(() => "")).split("\n").find((line) => {
+			const known = new Set(wordsIn(line.replace(/https?:\/\/\S+/g, " ")));
+			return line.length < 400 && /https?:\/\//.test(line) && wanted.length > 2 && wanted.filter((word) => known.has(word)).length >= Math.min(wanted.length, Math.max(3, known.size * 0.5));
+		});
+		if (found) return found.trim().replace(/^(?:[-*]|\[?\d+\]?[.:)]?)\s*/, "").slice(0, 300);
+	}
+	return undefined;
+}
+
 /** A verifier met "HTTP 520", searched for the short name of the paper, found nothing and removed a real study. */
 export function registerServerErrorNote(pi: ExtensionAPI): void {
 	pi.on("tool_result", async (event, ctx) => {

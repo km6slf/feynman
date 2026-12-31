@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { droppedRealSources } from "./citation-check.js";
+import { noteForTitle } from "./server-errors.js";
 
 /**
  * The check before delivery stops a report that lost a real source, but by then the verifier that removed it is gone.
@@ -20,7 +21,8 @@ export function registerRemovedSourceNote(pi: ExtensionAPI): void {
 			for (const { entry, foundTitle } of await droppedRealSources(draft, text).catch(() => [])) {
 				if (told.has(entry)) continue;
 				told.add(entry);
-				lines.push(`- ${name}: ${entry}\n  It exists as: ${foundTitle}`);
+				const noted = await noteForTitle(ctx.cwd, foundTitle);
+				lines.push(`- ${name}: ${entry}\n  It exists as: ${foundTitle}${noted ? `\n  The research notes have its address: ${noted}` : ""}`);
 			}
 		}
 		return lines.length ? { content: [...event.content, { type: "text" as const, text: `[Feynman] These sources of the draft exist, and the text no longer lists them or no longer says anything about them. That you could not open a source is no reason to remove it. Put each entry back, with what the draft said about it, and save facts from the source or from another copy of it, which you can find by the full title below. Only if a source that you read contradicts a claim, correct the claim. What you cannot check stays with its source and the words "not checked against the full text":\n${lines.join("\n")}` }] } : undefined;
