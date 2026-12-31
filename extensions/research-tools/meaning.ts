@@ -353,6 +353,19 @@ export function weakReasons(sentence: string): string[] {
 	});
 }
 
+const NO_GROWTH = "(?:flat(?:[- ]to[- ](?:down|lower|falling))?|stagnant|stagnating|sideways)";
+const FLAT_SALES = new RegExp(`\\b${NO_GROWTH}\\s+(?:(?:store|consumer|same-store|U\\.S\\.)\\s+)?(?:comp(?:arable)?s?(?:[- ](?:store[- ])?sales)?|same-store sales|demand)\\b(?![- ](?:sales )?(?:growth|rate))|\\b(?:comp(?:arable)?(?:[- ]store)?[- ]sales|comps|same-store sales|demand)\\s+(?:(?:were|was|are|is|stayed|remained|moved|went)\\s+)?(?:${NO_GROWTH}|flattened|stagnated|shrank|fell|declined)\\b`, "i");
+
+/**
+ * "Flat comparable sales" for growth of 4.5% and then 4.6%: the rate stayed level, and the sales grew.
+ * "Declining comparable sales" is left alone, because filings name it as a risk.
+ */
+export function flatSales(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), flat = FLAT_SALES.exec(text)?.[0];
+	// A stated rate around or below zero supports the wording.
+	return flat && !/[−-]\s?\d+(?:\.\d+)?\s?%|(?<![\d.])0(?:\.\d+)?\s?%/.test(text) ? [`"${flat}" says that sales did not grow. Comparable sales are given as growth rates: 4.5% and then 4.6% is steady growth, and 5.9% and then 5.1% is slower growth. Write that, with the rate of each year`] : [];
+}
+
 /** "Read from the release but not saved as facts": the reader learns that a figure exists, and not which. */
 export function unsavedFigures(sentence: string): string[] {
 	return /\b(?:not|never)\s+(?:\w+\s+){0,2}(?:saved|fact-saved|fact-ID['’]?d)\b(?!\s+(?:the|any|an?|its|their|them)\b)/i.test(sentence) ? ['"not saved" is about your work, not about the subject. Open the source again, save the figures as facts, and state them in the text with their IDs. If no source states them, say what is not disclosed and which terms you searched for'] : [];
@@ -373,7 +386,7 @@ export function quarterLabelOnYears(sentence: string): string[] {
 	return weeks && !/\bQ[1-4]\b|\bquarter/i.test(sentence) && (sentence.match(/\bFY\s?(?:20)?\d\d\b/g)?.length ?? 0) >= 2 ? [`"${weeks}" is the length of a quarter, but the figures are given for fiscal years. Look up which period the source gives them for, and correct the label or the figures`] : [];
 }
 
-const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
+const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:is|are|was|were)\s+(?:now|since)\s+(?:saved|recorded)(?: as (?:a )?facts?)?|\((?:as )?per (?:the )?research notes?\)|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
 
 /** "Ord (tobyord.com; add date 25 June 2025)": an instruction from the review was pasted into the report in place of being done. */
 export const editingNotes = (sentence: string): string[] =>
