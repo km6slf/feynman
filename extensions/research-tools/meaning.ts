@@ -386,10 +386,10 @@ export function onlyPartsRead(sentence: string): string[] {
 	return words ? [`"${words}" leaves open whether the source gives the figure. Open the annual report or paper for that very year and search its full text. State the figure, or name the document that you searched completely`] : [];
 }
 
-/** "Not disclosed (annual report not opened)": the note admits that the place to look was left out. */
+/** "Not disclosed (annual report not opened)": the note admits that the place to look was left out. Other unread filings are held once, by filingsNotRead. */
 export function reportNotOpened(sentence: string): string[] {
 	const words = /\b(?:annual report|10-K|20-F|40-F|filing|full (?:report|text|paper))s?\s+(?:(?:was|were|is|has|have)\s+)?(?:not|never)\s+(?:been\s+)?(?:opened|read|checked|consulted|searched|fetched|reviewed)\b/i.exec(sentence.replace(TAGS, ""))?.[0];
-	return words && !/https?:|\b(?:HTTP )?(?:403|404)\b|\bpaywall/i.test(sentence) ? [`"${words}" says that nobody looked where the figure usually stands. Find that report with web_search, open it, and search it for what the text calls missing. Save the figure and state it. Only if the report cannot be opened, give its address and the error in the text`] : [];
+	return words && /\bnot (?:separately |yet )?(?:disclosed|found|available|stated|given|reported)\b|\bonly\b/i.test(sentence) && !/https?:|\b(?:HTTP )?(?:403|404)\b|\bpaywall/i.test(sentence) ? [`"${words}" says that nobody looked where the figure usually stands. Find that report with web_search, open it, and search it for what the text calls missing. Save the figure and state it. Only if the report cannot be opened, give its address and the error in the text`] : [];
 }
 
 /** "14-week basis: +4.5% (FY2025), +4.6% (FY2026)": 13 or 14 weeks are a quarter, and the figures are for whole years. */
