@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensi
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -369,7 +369,8 @@ test("a share has no plus sign, and a rounded amount keeps its measure", () => {
 test("notes about unsaved figures and quarter labels on years are flagged", () => {
 	assert.deepEqual(["Growth is read from the release but not saved as sentence facts.", "This is read, not saved.", "The deal has not saved the company."].map((text) => unsavedFigures(text).length), [1, 1, 0]);
 	assert.deepEqual(["Release basis (14-week, ex-fuel): +4.5% (FY2025) → +4.6% (FY2026).", "Q4 (14-week): +4.6% (FY2025), +4.0% (FY2026).", "The 14-week quarter ended in FY2025."].map((text) => quarterLabelOnYears(text).length), [1, 0, 0]);
-	assert.deepEqual(["Bolt adds tariff context; Acme adds loyalty.", "Acme adds stores; its margin rose."].map(isExclusive), [true, false]);
+	assert.deepEqual(["Bolt adds tariff context; Acme adds loyalty.", "Acme adds stores; its margin rose.", "Both name trade, with Bolt adding tariff context and Acme leaning on loyalty."].map(isExclusive), [true, false, true]);
+	assert.deepEqual(["Digitally-enabled sales are 11% of net sales (e-commerce was ~7% of net sales in 2025).", "E-commerce was 7% of net sales; digitally-enabled sales, a broader measure, were 11% of net sales.", "Digitally-enabled sales rose from 10% of net sales to 11% of net sales.", "Digitally-enabled sales are 11% of net sales (10% in 2025; e-commerce was 7% of net sales)."].map((text) => mixedOnlineShares(text).length), [1, 0, 0, 0]);
 });
 
 test("growth between two stated amounts is recalculated", () => {
@@ -847,6 +848,12 @@ test("a review may not answer a question about full years with one quarter", () 
 	assert.deepEqual(gaps("FY2025–FY2026", "Q4 global +24%; full year: MISSING"), []);
 	assert.deepEqual(gaps("FY2025–FY2026", "$79.3B→$99.6B (+25.6%); Q4 +27%"), []);
 	assert.deepEqual(gaps("Q4 FY2026", "Q4 global +24%"), []);
+});
+
+test("a review may not call a measure covered without its figure", () => {
+	const gaps = (row: string) => reviewGaps(`## Question coverage\n\n| # | Item | Status |\n|---|---|---|\n${row}\n`, [], true);
+	assert.match(gaps("| 4 | E-commerce growth both years | Covered (release + 10-K, FY2025) |").join(), /"covered" is not a figure[\s\S]*E-commerce growth/);
+	assert.deepEqual(["| 4 | E-commerce growth | 15.6% / 20.9% |", "| 4 | E-commerce growth, FY2025 | MISSING |", "| 6 | Main risks | Covered (key quotes) |", "| 7 | Synthesis | Covered |"].flatMap(gaps), []);
 });
 
 test("a calculation may write a cited amount in another form", () => {

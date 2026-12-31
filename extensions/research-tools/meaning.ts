@@ -291,7 +291,7 @@ export function bareFractions(sentence: string): string[] {
 }
 
 const TELLS = "(?:discloses?|reports?|quantif(?:y|ies)|highlights?|notes?|describes?|details?|emphasi[sz]es?|stresses|identif(?:y|ies)|breaks? out|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|adds?|has|have)";
-const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\p{Lu}[\\p{L}’'-]+\\s+adds\\s[^.;]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+adds\\s`, "u");
+const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\p{Lu}[\\p{L}’'-]+\\s+adds\\s[^.;]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+adds\\s|\\bwith\\s+\\p{Lu}[\\p{L}’'-]+\\s+adding\\s[^.;]*\\band\\s+\\p{Lu}[\\p{L}’'-]+\\s+\\p{Ll}+ing\\b`, "u");
 
 /**
  * "Both name inflation; Costco flags privacy; Walmart flags AI" reads as if only Walmart named AI.
@@ -344,6 +344,15 @@ export function weakReasons(sentence: string): string[] {
 /** "Read from the release but not saved as facts": the reader learns that a figure exists, and not which. */
 export function unsavedFigures(sentence: string): string[] {
 	return /\b(?:not|never)\s+(?:\w+\s+){0,2}(?:saved|fact-saved|fact-ID['’]?d)\b(?!\s+(?:the|any|an?|its|their|them)\b)/i.test(sentence) ? ['"not saved" is about your work, not about the subject. Open the source again, save the figures as facts, and state them in the text with their IDs. If no source states them, say what is not disclosed and which terms you searched for'] : [];
+}
+
+/** "Digitally-enabled sales are 11% of net sales (e-commerce was 7%)": two measures with different definitions look like one that grew. */
+export function mixedOnlineShares(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), share = (name: string) => new RegExp(`\\b${name}[^%;]{0,70}?(\\d+(?:\\.\\d+)?)\\s?% of (?:its |total )*(?:net )?sales`, "i").exec(text)?.[1];
+	const digital = share("digital(?:ly)?[- ]\\w+"), online = share("(?:e-?commerce|online)(?! comp)");
+	// A third share is the figure of the same measure for the other period.
+	const shares = new Set(text.replace(/\bcomp[^.;%]*%|(?:[+−-]|increased |grew |rose )~?\d+(?:\.\d+)?\s?%/gi, "").match(/\d+(?:\.\d+)?(?=\s?%)/g));
+	return digital && online && digital !== online && shares.size < 3 && !/\bdefin|\bdifferent(?:ly)? (?:measure|metric)|not (?:directly )?comparable|\bbroader\b/i.test(text) ? [`${digital}% is the share of digital sales and ${online}% the share of e-commerce: two measures with different definitions. Give the same measure for both periods, or say that they are not comparable`] : [];
 }
 
 /** "14-week basis: +4.5% (FY2025), +4.6% (FY2026)": 13 or 14 weeks are a quarter, and the figures are for whole years. */

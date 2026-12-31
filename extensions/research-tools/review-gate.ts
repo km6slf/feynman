@@ -45,6 +45,17 @@ function quarterForYear(review: string): string[] {
 	});
 }
 
+const MEASURE = /\b(?:growth|margins?|revenues?|sales|income|profits?|earnings|fees?|rates?|prices?|costs?|accuracy|scores?)\b/i;
+
+/** Rows that call a measure "covered" without its figure: a year that the text leaves out goes unnoticed that way. */
+function coveredWithoutFigure(review: string): string[] {
+	return rowsUnder(review, /question coverage/i).slice(1).filter((row) => {
+		const cells = row.split("|").map((cell) => cell.trim()).filter(Boolean), figure = cells.at(-1) ?? "", item = cells.slice(0, -1).join(" ");
+		const numbers = figure.replace(/\[[^\]]*\]|\b(?:FY\s?\d{2,4}|(?:19|20)\d\d|Q[1-4]|10-[KQ]|[WM]\d+)\b/gi, "");
+		return cells.length > 1 && MEASURE.test(item) && !/\brisks?\b/i.test(item) && !/\d/.test(numbers) && !/missing|not (?:found|disclosed|reported)/i.test(figure);
+	});
+}
+
 /** What the review leaves out. A table needs a row below its header. */
 export function reviewGaps(review: string, judgments: Judgment[], hasQuestion: boolean): string[] {
 	const gaps: string[] = [], said = review.toLowerCase();
@@ -52,6 +63,8 @@ export function reviewGaps(review: string, judgments: Judgment[], hasQuestion: b
 	if (hasQuestion && !filled(/question coverage/i)) gaps.push("`## Question coverage`: a table with every item, subject and period of the user's question, and the figure in the text or MISSING.");
 	const quarters = hasQuestion ? quarterForYear(review) : [];
 	if (quarters.length) gaps.push(`\`## Question coverage\`: these rows answer a question about full years with one quarter. Search the annual report of the company for the full year, also for an amount in dollars for each year. Write the full-year figure and its source, or "full year: MISSING" and a question under \`## Research gaps\`:\n${quarters.map((row) => `  ${row.trim().slice(0, 300)}`).join("\n")}`);
+	const bare = hasQuestion ? coveredWithoutFigure(review) : [];
+	if (bare.length) gaps.push(`\`## Question coverage\`: "covered" is not a figure. Write one row for each subject and each period, with the figure copied from the text, or MISSING and a question under \`## Research gaps\` that names the source to open. A figure that the text calls "not saved" or "read only" is MISSING:\n${bare.map((row) => `  ${row.trim().slice(0, 300)}`).join("\n")}`);
 	if (!judgments.length) return gaps;
 	// One word that the review leaves out of an otherwise judged sentence is no reason for another round.
 	const open = filled(/judg(?:e)?ments checked/i) ? judgments.filter(({ words }) => { const open = words.filter((word) => !new RegExp(`\\b${word}\\b`).test(said)).length; return open === words.length || open > 1; }) : judgments;
