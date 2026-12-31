@@ -6,6 +6,7 @@ import { basename, dirname, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import { takeRecommended } from "./recommended.js";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDivisions } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
@@ -550,6 +551,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	pi.on("tool_call", async (event) => {
 		if (!isLookup(event.toolName) || !openText || !corrects.has(openText.path) || lookups < 2 * LOOKUPS) return undefined;
 		if ((await readFile(openText.path, "utf8").catch(() => undefined)) !== openText.text) return undefined;
+		if (takeRecommended(event.input)) return undefined;
 		return { block: true, reason: `[Feynman] ${lookups} lookups without a change to ${openText.path}. First correct the text with what you have: figures, fact IDs and claims that the sources do not support. Then this lookup works again.` };
 	});
 	pi.on("tool_result", async (event) => {

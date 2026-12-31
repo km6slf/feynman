@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { recommend } from "./recommended.js";
 
 /** What the research notes say about an address: the full title finds a paper that its short name does not. */
 export async function notedAs(cwd: string, url: string): Promise<string | undefined> {
@@ -54,7 +55,7 @@ export function registerServerErrorNote(pi: ExtensionAPI): void {
 			return /\bHTTP 5\d\d\b/.test(message);
 		});
 		if (!failed.length) return undefined;
-		const lines = await Promise.all(failed.map(async (url) => { const [noted, copies] = await Promise.all([notedAs(ctx.cwd, url), otherCopies(ctx.cwd, url)]); return `- ${url}${noted ? `\n  The research notes list it as: ${noted}\n  Search for that full title.` : ""}${copies.length ? `\n  The notes name another copy, open it now: ${copies.join(" , ")}` : ""}`; }));
+		const lines = await Promise.all(failed.map(async (url) => { const [noted, copies] = await Promise.all([notedAs(ctx.cwd, url), otherCopies(ctx.cwd, url)]); recommend(copies); return `- ${url}${noted ? `\n  The research notes list it as: ${noted}\n  Search for that full title.` : ""}${copies.length ? `\n  The notes name another copy, open it now: ${copies.join(" , ")}` : ""}`; }));
 		return { content: [...event.content, { type: "text" as const, text: `[Feynman] A server error (HTTP 5xx) is a fault of the site at this moment. It says nothing about the source, so do not remove it or its findings from the text. Open the address again after your next steps:\n${lines.join("\n")}` }] };
 	});
 }

@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { recommend } from "./recommended.js";
 import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
 import { testableScienceDatabases } from "./science-databases.js";
 
@@ -55,6 +56,7 @@ export function registerSearchMisses(pi: ExtensionAPI, search: Search = searchIn
 			const plain = query.replace(/["“”]|\bsite:\S+/g, " ").replace(/\s+/g, " ").trim();
 			const found = (await Promise.all((["arxiv", "crossref"] as const).map((source) => search(source, plain).catch(() => [])))).flat();
 			const fitting = [...new Map(found.map((item) => [item.title.toLowerCase(), item])).values()].map((item) => ({ ...item, match: bestMatch(plain, [{ title: item.title, url: "" }]) })).filter(({ match }) => match >= FITS).sort((left, right) => right.match - left.match).slice(0, 3);
+			recommend(fitting.map(({ url }) => url));
 			return `- ${query}${fitting.map(({ title, url }) => `\n  Registers of papers have: ${title} — ${url}`).join("")}`;
 		}));
 		return { content: [...event.content, { type: "text" as const, text: `[Feynman] The web results for these queries are about something else. That is a failure of the search engine. It does not show that a source or a figure does not exist, so remove nothing because of it. Search for the full title without quotation marks, open the address that the research notes give, or use feynman_science_database_search:\n${lines.join("\n")}` }] };
