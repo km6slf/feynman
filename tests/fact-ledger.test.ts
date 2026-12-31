@@ -11,7 +11,7 @@ import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, so
 import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, mixedAmounts, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
-import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, statedAfterTerm, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf, guessedYear, lostColumnsNote, pairedColumns, unconfirmedColumns } from "../extensions/research-tools/table-columns.js";
 
@@ -805,6 +805,14 @@ test("amounts near a searched term are shown when no fact carries them", () => {
 	assert.match(figuresLeftOut(draft, [], pages, quantities).map(({ passage }) => passage).join("\n"), /^[^\n]*\$99\.6 billion[^\n]*eCommerce[^\n]*$/);
 	assert.deepEqual(figuresLeftOut(draft, quantities("$99.6 billion"), pages, quantities), []);
 	assert.deepEqual(figuresLeftOut("Sales rose.", [], pages, quantities), []);
+});
+
+test("an amount right behind the searched words answers the search", () => {
+	const pages = [{ url: "https://example.com/10-k", content: "Membership fee revenue is recognized over time. Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024, respectively. Deferred fees were $2.0 billion." }];
+	const absence = 'The fee is not disclosed (not found; searched for "membership fee" in the 10-K).', passages = (text: string, all = pages) => statedAfterTerm([absence], text, all, quantities).map(({ passage }) => passage);
+	assert.deepEqual(passages(absence), ["Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024, respectively."]);
+	assert.deepEqual([passages(`${absence} Fees rose to $4.4 billion.`), passages(absence, [{ url: "https://example.com/r", content: "Membership fee revenue grew 15.1%." }])], [[], []]);
+	assert.deepEqual(statedAfterTerm(['Not found (searched for "fees").'], "", pages, quantities), []);
 });
 
 test("a source named beside a fact from another source is reported", () => {

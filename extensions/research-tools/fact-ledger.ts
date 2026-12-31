@@ -13,7 +13,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
-import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut } from "./unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut, statedAfterTerm } from "./unsaved-figures.js";
 import { type Column, columnsOf, guessedYear, lostColumnsNote, pairedColumns, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
 
 export type Fact = {
@@ -476,7 +476,7 @@ export async function removeInventedAddresses(cwd: string, sources: string[], re
 }
 
 export function registerFactLedgerTools(pi: ExtensionAPI): void {
-	const shownLeftOut = new Set<string>();
+	const shownLeftOut = new Set<string>(), answeredShown = new Map<string, number>();
 	const lostHeld = new Map<string, number>();
 	const lastChecked = new Map<string, string>(), withIds = new Map<string, string>();
 	let openText: { path: string; text: string } | undefined;
@@ -566,7 +566,11 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			const markdown = await readFile(at(ctx?.cwd, params.path), "utf8");
 			const { facts, damaged } = parseLedger(await readLedger(at(ctx?.cwd, params.ledger)));
 			const check = checkDraft(markdown, facts);
-			const ok = check.blocking === 0;
+			const opened = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).map((page) => [`${sourceKey(page.url)} ${page.content.length}`, page])).values()];
+			// Each passage counts three times at most: the words may stand in the report of another company.
+			const answered = statedAfterTerm(check.absences, markdown, opened, quantities).filter(({ passage }) => (answeredShown.get(passage) ?? 0) < 3);
+			for (const { passage } of answered) answeredShown.set(passage, (answeredShown.get(passage) ?? 0) + 1);
+			const ok = check.blocking === 0 && !answered.length;
 			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
 			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
@@ -591,7 +595,6 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			}
 			// Shown once: the agent decides whether a passage answers the question.
 			const sources = new Set([...facts.values()].map((fact) => sourceKey(fact.source)));
-			const opened = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).map((page) => [`${sourceKey(page.url)} ${page.content.length}`, page])).values()];
 			const pages = () => opened.filter(({ url }) => sources.has(sourceKey(url)));
 			// Also for claims whose searches were run: they may have been run in a document that does not have the figure.
 			// Every opened page counts: a filing that was read without saving a fact is where the figure tends to be.
@@ -627,6 +630,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			return reply({
 				ok, ...(!ok && /-draft\.md$/.test(params.path) ? { firstStep: `If you are the verifier: run \`cp -n ${params.path} ${params.path.replace(/-draft\.md$/, "-cited.md")}\` now, before you open any source. Correct that copy after every few claims, and check it instead of the draft.` } : {}), ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source, a few lines at a time. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
+				...(answered.length ? { searchFoundIt: { action: "The text says that something is not disclosed or not found, but an opened source states the amount right behind the words you searched for. Save this passage with feynman_fact_save, give the figure for each period in the text, and correct every sentence and conclusion that was built on its absence.", passages: answered } } : {}),
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
 				...(unreadFilings.length ? { filingsNotRead: { action: "Nothing was written yet. The text says that a filing was not read, although filings are public. Open it now (sec.gov for companies listed in the United States) with fetch_content, search it with get_search_content and findText, for example for \"Risk Factors\", save what the text needs with feynman_fact_save, cite the filing instead of a site that lists its headings, and remove the remark. If it really cannot be opened, keep the remark and run this tool with output again.", sentences: unreadFilings } } : {}),

@@ -76,6 +76,23 @@ export const contradictionsOf = (statements: string[], saved: Quantity[], pages:
 		.sort((left, right) => left.rank - right.rank).map(({ source, passage }) => ({ source, passage }))
 		.filter(({ passage }, index, all) => all.findIndex((other) => other.passage === passage) === index).slice(0, 6);
 
+/**
+ * "No fee figure (searched for "membership fee")", while an opened report says "Membership fee revenue was $4.4 billion".
+ * The amount stands right behind the searched words, so the search did find it. Nothing is returned once the text states the amount.
+ */
+export function statedAfterTerm(absences: string[], markdown: string, pages: { url: string; content: string }[], read: (text: string) => Quantity[]): LeftOut[] {
+	const terms = [...new Set(absences.flatMap((text) => [...text.matchAll(SEARCH_LIST)]).flatMap((match) => [...match[1]!.matchAll(/["“]([^"”]+)["”]/g)].map((term) => term[1]!.trim().toLowerCase())))].filter((term) => /[a-z][\s-]+[a-z]/.test(term) && !NOT_A_TOPIC.test(term));
+	const amounts = (text: string) => read(text).filter((item) => item.currency && /^[bmt]$/.test(item.unit)).map(amount), known = amounts(markdown), found = new Map<string, LeftOut>();
+	for (const { url, content } of terms.length ? pages : []) {
+		const text = withoutTags(content).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ");
+		for (const term of terms) {
+			const stated = new RegExp(`(?<![a-z])${term.replace(/[^\w\s]/g, "\\$&")}s?(?:\\s(?!was|were|is|are)[a-z]+){0,2}\\s(?:was|were|is|are|totall?ed|amounted to|reached)\\s(?:approximately |about |nearly )?[$€£]\\s?\\d[^;]{0,160}?(?:\\.\\s|$)`, "gi");
+			for (const [passage] of text.matchAll(stated)) if (!amounts(passage).some((item) => known.some((other) => Math.abs(item - other) <= 1e-6 * item)) && amounts(passage).length) found.set(passage, { source: url, passage: passage.trim() });
+		}
+	}
+	return [...found.values()].slice(0, 4);
+}
+
 const RELEASE = /earnings?[\s_+-]*release|press release|operating results|\b8-K\b|ex-?99|quarterly results/i;
 const ANNUAL = /\bannual report\b|\b(?:form )?(?:10|20|40)-[KF]\b/i;
 type Page = { url: string; title?: string; content: string };
