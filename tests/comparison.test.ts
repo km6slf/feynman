@@ -86,3 +86,13 @@ test("segments are added up, and measures of the question that are missing are n
 	assert.deepEqual(gaps([{ ...SALES, values: SALES.values.slice(1) }], ""), ["Net sales: FY2025 has a figure for Bolt and none for Acme."]);
 	assert.doesNotMatch(compare([{ ...SALES, shareOf: "Net sales" }], facts).text, /share of/);
 });
+
+test("two measures under one name are refused, and a measure of one subject is not ranked", () => {
+	const mixed = new Map([...facts, fact("Fddddd1", "Net sales for e-commerce represented approximately 7% of net sales in 2025.", ACME), fact("Fddddd2", "Digitally-enabled sales represented 11% of net sales in 2026.", ACME)]);
+	const share = values([["Acme", "FY2025", "7%", "Fddddd1"], ["Acme", "FY2026", "11%", "Fddddd2"]]);
+	assert.match(compare([SALES, { name: "Digitally-enabled / e-commerce sales", values: share }], mixed).problems.join("\n"), /names two measures[\s\S]*FY2026 is about digitally-enabled sales and FY2025 about e-commerce/);
+	const { text, problems } = compare([SALES, { name: "Bolt operating income", values: INCOME.values.slice(2) }], facts);
+	assert.deepEqual(problems, []);
+	assert.match(text, /\| Operating income \| FY2025 \| – \|/);
+	assert.match(text, /- Only Bolt has figures for operating income here, so there is no ranking\. The growth was \+57\.5% in FY2026\./);
+});

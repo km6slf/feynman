@@ -51,7 +51,9 @@ function readAll(figure: string, ids: string, facts: Map<string, Fact>): { cell?
  * Agents copied figures correctly and then compared them wrongly: growth of one year "over two years", margins on two
  * bases, a quarter beside a year, or a lead in one measure that left out the other. Code does this part without mistakes.
  */
-export function compare(measures: Measure[], facts: Map<string, Fact>): Comparison {
+export function compare(given: Measure[], facts: Map<string, Fact>): Comparison {
+	const all = [...new Set(given.flatMap(({ values }) => values.map(({ subject }) => subject)))];
+	const measures = given.map((measure) => ({ ...measure, name: withoutSubject(measure.name, all), ...(measure.shareOf ? { shareOf: withoutSubject(measure.shareOf, all) } : {}) }));
 	const problems: string[] = [], rows: Row[] = [], inputs: string[] = [];
 	const subjects = [...new Set(measures.flatMap(({ values }) => values.map(({ subject }) => subject)))];
 	const periods = [...new Set(measures.flatMap(({ values }) => values.map(({ period }) => period)))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
@@ -67,6 +69,14 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 			cells.set(key(subject, period), cell);
 			kinds.add(/%/.test(figure));
 			for (const part of parts) inputs.push(`${subject}'s ${lower(name)}: ${part.figure} in ${period} [${part.id}].`);
+		}
+		// "Digitally-enabled / e-commerce sales": 7% in one year and 11% in the next were two measures, and seemed to rise.
+		if (/\s\/\s|\w\/\w{3,}|\bor\b/i.test(name)) problems.push(`"${name}" names two measures. Make a measure of each, with its own figures.`);
+		// A table of total sales also has a row for online sales, so only the name tells what the measure is.
+		if (/\b(?:digital\w*|e-?commerce|online)\b/i.test(name)) for (const subject of new Set(values.map((value) => value.subject))) {
+			const own = values.filter((value) => value.subject === subject), about = own.map((value) => ({ value, text: [...value.fact.matchAll(/\bF[0-9a-f]{6}\b/g)].map(([id]) => `${facts.get(id)?.quote ?? ""} ${facts.get(id)?.claim ?? ""}`).join(" ") }));
+			const digital = about.filter(({ text }) => /\bdigitally[- ]enabled\b/i.test(text)), online = about.filter(({ text }) => /\be-?commerce\b/i.test(text) && !/\bdigitally[- ]enabled\b/i.test(text));
+			if (digital.length && online.length) problems.push(`${name}, ${subject}: ${list(digital.map(({ value }) => value.period))} is about digitally-enabled sales and ${list(online.map(({ value }) => value.period))} about e-commerce, which is a narrower measure. Look up the same measure for each year.`);
 		}
 		if (kinds.size > 1) problems.push(`${name}: amounts and percentages are mixed. Make a measure of each.`);
 		rows.push({ name, rate: kinds.has(true), cells, ...(notSameMeasure ? { note: notSameMeasure } : {}) });
@@ -103,6 +113,12 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 			const grown = subjects.map((subject) => growth(row, subject, period));
 			if (grown.some(Boolean)) table.push(`| ${row.name} growth | ${period} | ${grown.map((item) => item?.shown ?? "–").join(" | ")} |`);
 		}
+		const holders = subjects.filter((subject) => periods.some((period) => row.cells.has(key(subject, period))));
+		if (holders.length === 1) {
+			const only = holders[0]!, grew = periods.flatMap((period) => { const item = growth(row, only, period); return item ? [`${signed(item.value)} in ${period}`] : []; });
+			text.push(`- Only ${only} has figures for ${lower(row.name)} here, so there is no ranking.${grew.length ? ` The growth was ${list(grew)}.` : ""}`);
+			continue;
+		}
 		const lines = row.note ? [`The figures for ${lower(row.name)} do not measure the same thing (${row.note}), so they are not ranked.`] : [
 			...rank(row.name, row.rate ? "was" : "amounts", periods, subjects, (subject, period) => row.cells.get(key(subject, period))?.number),
 			...rank(row.name, "growth", periods, subjects, (subject, period) => growth(row, subject, period)?.value),
@@ -111,6 +127,13 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 		text.push(`- ${lines.length ? lines.join(" ") : `No year has a figure for ${lower(row.name)} for every subject, so there is no ranking.`}`);
 	}
 	return { subjects, problems, text: [...table, "", "What the table shows:", "", ...text, "", "Fiscal years with the same number can end in different months."].join("\n") };
+}
+
+/** "Walmart e-commerce net sales" in a table with a column for Walmart. */
+function withoutSubject(name: string, subjects: string[]): string {
+	const subject = subjects.find((item) => new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:['’]s)?\\s+\\S`, "i").test(name));
+	const rest = subject ? name.slice(subject.length).replace(/^['’]s/, "").trim() : name;
+	return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
 /** "Operating income" and "Net sales" give "Operating margin on net sales". */
@@ -201,7 +224,9 @@ export function gaps(measures: Measure[], question: string): string[] {
 	const names = measures.map(({ name }) => telling(name)), periods = [...new Set(measures.flatMap(({ values }) => values.map(({ period }) => period)))].sort();
 	const missing = measuresIn(question).filter((measure) => telling(measure).length && !names.some((words) => telling(measure).some((word) => words.includes(word)))).map((measure) => `The question asks for "${measure}", and no measure covers it.`);
 	const subjects = [...new Set(measures.flatMap(({ values }) => values.map(({ subject }) => subject)))];
-	const uneven = measures.flatMap(({ name, values }) => periods.flatMap((period) => {
+	// "Walmart e-commerce net sales" is meant for one subject.
+	const shared = measures.filter(({ name, values }) => !(new Set(values.map(({ subject }) => subject)).size === 1 && withoutSubject(name, subjects) !== name));
+	const uneven = shared.flatMap(({ name, values }) => periods.flatMap((period) => {
 		const has = subjects.filter((subject) => values.some((value) => value.subject === subject && value.period === period)), lacks = subjects.filter((subject) => !has.includes(subject));
 		return has.length && lacks.length ? [`${name}: ${period} has a figure for ${list(has)} and none for ${list(lacks)}.`] : [];
 	}));
