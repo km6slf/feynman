@@ -37,3 +37,13 @@ export function riskSentences(page: Page): RiskSentence[] {
 		return [{ source: page.url, subject, sentence: found }];
 	});
 }
+
+export type RiskFact = { id: string; subject: string; sentence: string; report: string };
+
+/** A section for the notes with the risks that they do not cite yet, by annual report. */
+export function riskNotes(notes: string, risks: RiskFact[]): string {
+	const left = risks.filter(({ id }) => !notes.includes(id));
+	if (!left.length) return "";
+	const reports = [...new Set(left.map(({ report }) => report))];
+	return `## Risks that the annual reports name (sentences saved by code)\n\n${reports.map((report) => `### ${report}\n${left.filter((risk) => risk.report === report).map(({ id, subject, sentence }) => `- ${subject}: "${sentence}" [${id}]`).join("\n")}`).join("\n\n")}\n`;
+}

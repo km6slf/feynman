@@ -16,7 +16,7 @@ import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
 import { foreignInList } from "./list-subjects.js";
 import { shortLedger } from "./ledger-view.js";
-import { riskSentences } from "./risk-sentences.js";
+import { riskNotes, riskSentences, type RiskFact } from "./risk-sentences.js";
 import { risksLeftOut, thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
@@ -577,7 +577,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		return { content: [...event.content, ...notes.map((text) => ({ type: "text" as const, text })), { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
 	});
 	// An agent reads on and loses the figures it saw when its session is summarized. Code saves them word for word: after some lookups without a save, and once the notes are written.
-	const examined = new Set<string>(), kept = new Map<string, Fact>();
+	const examined = new Set<string>(), kept = new Map<string, Fact>(), risks = new Map<string, RiskFact>();
 	let sinceSave = 0;
 	const keepFigures = async (cwd: string, ledger: string): Promise<Fact[]> => {
 		const question = projectQuestion(cwd), pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !examined.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
@@ -590,12 +590,14 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			if ("fact" in result && !result.note && !facts.has(result.fact.id)) added.push(result.fact);
 		}
 		// Researchers saved risks from the latest annual report only, in most runs.
-		for (const { source, sentence } of /\brisks?\b/i.test(question) ? pages.flatMap(riskSentences) : []) {
+		for (const { source, sentence, subject } of /\brisks?\b/i.test(question) ? pages.flatMap(riskSentences) : []) {
 			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
-			if ("fact" in result && !facts.has(result.fact.id) && !added.some(({ id }) => id === result.fact.id)) added.push(result.fact);
+			if (!("fact" in result)) continue;
+			risks.set(result.fact.id, { id: result.fact.id, subject, sentence, report: result.fact.title ?? source });
+			if (!facts.has(result.fact.id) && !added.some(({ id }) => id === result.fact.id)) added.push(result.fact);
 		}
 		if (added.length) { await mkdir(dirname(ledger), { recursive: true }); await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join("")); }
-		for (const fact of added) kept.set(fact.id, fact);
+		for (const fact of added) if (!risks.has(fact.id)) kept.set(fact.id, fact);
 		return added;
 	};
 	const list = (facts: Fact[]) => facts.map((fact) => `- [${fact.id}] ${fact.claim} (${fact.title ?? fact.source})`).join("\n");
@@ -610,12 +612,15 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const found = /^(?:bash|write|edit)$/.test(event.toolName) && !event.isError ? notesIn(ctx.cwd, JSON.stringify(event.input ?? "")) : undefined;
 		if (!found) return undefined;
 		await keepFigures(ctx.cwd, found.ledger).catch(() => []);
-		const notes = await readFile(found.notes, "utf8").catch(() => ""), left = [...kept.values()].filter(({ id }) => !notes.includes(id));
+		const written = await readFile(found.notes, "utf8").catch(() => ""), more = written.trim() ? riskNotes(written, [...risks.values()]) : "";
+		// Told to add them, a researcher changed one line and left "competition, cybersecurity" without a fact.
+		if (more) await writeFile(found.notes, `${written.trimEnd()}\n\n${more}`);
+		const notes = `${written}${more}`, left = [...kept.values()].filter(({ id }) => !notes.includes(id));
 		kept.clear();
 		const totals = wrongTotals(notes).map(({ line, figure, working }) => `- line ${line}: the notes say ${figure}, but ${working}`);
 		const wrong = totals.length ? `These totals in your notes do not add up. Correct them, and every growth rate that you calculated from them:\n${totals.join("\n")}` : "";
 		if (!left.length) return wrong ? say(wrong) : undefined;
-		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures and risks for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, the risks under the year of their report, and correct any line that calls such a figure or risk missing:\n${list(left)}`);
+		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`);
 	});
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
 

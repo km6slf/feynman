@@ -70,7 +70,7 @@ test("a researcher that reads on without saving keeps the key figures, and its n
 	}
 });
 
-test("the risks of an annual report are saved when the user asked for risks", async () => {
+test("the risks of an annual report are put in the notes when the user asked for risks", async () => {
 	const before = process.env.PI_WEB_ACCESS_CACHE_ROOT, risk = "Risks associated with our suppliers could adversely affect our financial performance.";
 	const url = "https://bolt.example/10-k", content = `${cover}\nItem 1A. Risk Factors\n${"Words about the shops.\n".repeat(400)}${risk}\nItem 1B. Unresolved Staff Comments\nNone.`;
 	const claims = async (question: string) => {
@@ -85,10 +85,14 @@ test("the risks of an annual report are saved when the user asked for risks", as
 		const after = async (event: object) => (await Promise.all(hooks.map((handler) => handler({ content: [], input: {}, ...event }, { cwd: dir })))).flatMap((reply) => reply?.content ?? []).map(({ text }) => text).join("\n");
 		await after({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text: content.slice(0, 5000) }], details: { responseId: "abc", urls: [url] } });
 		writeFileSync(notes, "Risks: not extracted.");
-		return after({ toolName: "write", input: { path: notes } });
+		await after({ toolName: "write", input: { path: notes } });
+		await after({ toolName: "edit", input: { path: notes } });
+		return readFileSync(notes, "utf8");
 	};
 	try {
-		assert.ok((await claims("Compare Bolt and Nut: membership fee income and main disclosed risks.")).includes(risk));
+		const notes = await claims("Compare Bolt and Nut: membership fee income and main disclosed risks.");
+		assert.match(notes, /^Risks: not extracted\.\n\n## Risks that the annual reports name[\s\S]*### Bolt Stores Inc\. Annual Report[^\n]*\n- suppliers: "Risks associated[^\n]*" \[F\w+\]\n$/);
+		assert.equal(notes.split(risk).length, 2, "added once");
 		assert.ok(!(await claims("Compare Bolt and Nut: membership fee income.")).includes(risk));
 	} finally {
 		if (before === undefined) delete process.env.PI_WEB_ACCESS_CACHE_ROOT; else process.env.PI_WEB_ACCESS_CACHE_ROOT = before;
