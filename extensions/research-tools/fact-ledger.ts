@@ -13,6 +13,7 @@ import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigur
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
+import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
@@ -330,6 +331,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const found = calculations!.flatMap((item) => (item.status === "wrong" ? [item] : item.status === "not reproduced" && wrong.has(item.figure) ? [wrong.get(item.figure)!] : []));
 		return found.length ? [{ ...row, calculations: found }] : [];
 	});
+	for (const { line, text, figure, working } of wrongTotals(markdown)) wrongCalculations.push({ line, text: text.slice(0, 300), calculations: [{ figure, status: "wrong", working }] });
 	const calculationsNotReproduced = recalculated.flatMap(({ calculations, ...row }) => {
 		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
@@ -576,7 +578,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		await keepFigures(ctx.cwd, found.ledger).catch(() => []);
 		const notes = await readFile(found.notes, "utf8").catch(() => ""), left = [...kept.values()].filter(({ id }) => !notes.includes(id));
 		kept.clear();
-		return left.length ? say(`The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`) : undefined;
+		const totals = wrongTotals(notes).map(({ line, figure, working }) => `- line ${line}: the notes say ${figure}, but ${working}`);
+		const wrong = totals.length ? `These totals in your notes do not add up. Correct them, and every growth rate that you calculated from them:\n${totals.join("\n")}` : "";
+		if (!left.length) return wrong ? say(wrong) : undefined;
+		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`);
 	});
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
 
