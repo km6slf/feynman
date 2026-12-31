@@ -49,7 +49,9 @@ export function planProblems(question: string, text: string): string[] {
 export function withQuestion(question: string, brief: string, whole = false, companies: CompanyFilings[] = []): string {
 	const own = brief.split(QUESTION_HEADING)[0]!.trimEnd(), asked = periodsAsked(question);
 	// A brief for one company gets its filings, and a plan gets all.
-	const first = (name: string) => name.split(/\s/)[0]!.toLowerCase(), named = companies.filter(({ company }) => own.toLowerCase().includes(first(company.name)));
+	const first = (name: string) => name.split(/\s/)[0]!.toLowerCase(), about = (text: string) => companies.filter(({ company }) => text.toLowerCase().includes(first(company.name)));
+	// File names in a brief contain the slug, which names every company. The title names its own.
+	const title = about(/^#\s.*/m.exec(own)?.[0] ?? ""), named = title.length ? title : about(own.replace(/\S*[/_]\S*|\S*-\S*-\S*/g, " "));
 	const filings = companies.length ? `\n\nThese are the official documents, from the filing list of the U.S. Securities and Exchange Commission. They exist. Open them by address with fetch_content instead of searching for them. Leave out a company that the question does not mean. For other companies or years, use feynman_company_filings.\n\n${(whole || !named.length ? companies : named).map(showFilings).join("\n\n")}` : "";
 	const periods = asked && !whole ? `\n\nThe question names ${asked.count} periods: the ${asked.words}. Every item needs its own figure for each of them, side by side: amounts, growth rates and margins. A growth rate for the earlier period is in that period's own release or annual report, so open that too. List the risks of each period's annual report.` : "";
 	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}${periods}${filings}\n`;

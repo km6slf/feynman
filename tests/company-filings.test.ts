@@ -40,6 +40,9 @@ test("each annual report comes with the release for its year, and goes into the 
 	assert.match(brief, /They exist\. Open them by address/);
 	assert.equal(withQuestion(QUESTION, brief, false, found), brief);
 	assert.doesNotMatch(withQuestion(QUESTION, "# Brief: Bolt"), /Securities/);
+	const both = [...found, { company: { cik: 8, name: "Nut Inc.", ticker: "NUT" }, filings: found[0]!.filings }];
+	for (const own of ["# T1: Bolt (BLT)\nCompare with Nut later.", "Find sales of Bolt.\nSave to outputs/.drafts/bolt-nut-facts.jsonl"]) assert.doesNotMatch(withQuestion(QUESTION, own, false, both), /Nut Inc/, own);
+	assert.match(withQuestion(QUESTION, "# Plan", true, both), /BOLT WHOLESALE[\s\S]*Nut Inc/);
 });
 
 test("a question without companies, or a list that cannot be reached, gives nothing", async () => {
