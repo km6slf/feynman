@@ -6,6 +6,7 @@ import { basename, dirname, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import { withoutCited } from "./also-mentioned.js";
 import { takeRecommended } from "./recommended.js";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDivisions } from "./calculations.js";
@@ -415,7 +416,9 @@ export function renderReport(markdown: string, facts: Map<string, Fact>): { repo
 		...entries.flatMap(({ number, text, list }) => ["", `## [${number}] ${text}`, "", "| Fact | Claim | Exact quote | Read as | Source type | Checked |", "|---|---|---|---|---|---|",
 			...list.map((fact) => `| ${fact.id} | ${cell(fact.claim)} | "${cell(fact.quote)}"${fact.columns?.length ? ` (columns: ${cell(showColumns(fact.columns))})` : ""} | ${fact.read_as} | ${cell(sourceKind(fact.source, fact.kind) ?? "")} | ${fact.checked_at.slice(0, 10)} |`)]),
 		...(worked.length ? ["", "## Our calculations", "", "Code repeated each calculation from the figures of saved facts.", "", "| Result in the report | Worked out as | Draft line |", "|---|---|---|", ...worked] : [])].join("\n");
-	return { report: `${body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}`).join("\n")}\n`, evidence: `${evidence}\n` };
+	const cited = [...usedBy].map(([key, list]) => ({ key, title: list.find((fact) => !isFileName(fact.title))?.title ?? "" })), also = withoutCited(body, cited, sourceKey);
+	const keyOfNumber = new Map([...numbers].map(([key, number]) => [number, key])), others = (number: number) => also.otherAddresses.get(keyOfNumber.get(number)!);
+	return { report: `${also.body}\n\n## Sources\n\n${entries.map(({ number, text }) => `${number}. ${text}${others(number) ? ` (also at ${others(number)!.join(" , ")})` : ""}`).join("\n")}\n`, evidence: `${evidence}\n` };
 }
 
 /** A ledger that does not exist yet is empty. Any other read error must not look like an empty ledger. */
