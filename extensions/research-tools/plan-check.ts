@@ -62,6 +62,12 @@ const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retr
 /** Lines of a draft that admit a missing search, such as "FY2025 growth: not extracted". */
 export const unfinished = (draft: string): string[] => draft.split("\n").map((line) => line.trim()).filter((line) => !line.startsWith("#") && UNFINISHED.test(line) && !/\bsearched\b/i.test(line));
 
+/** Researchers of a workflow that get their whole task in one line. The question, the periods and the filings are added to brief files only. */
+export function withoutBrief(workflow: string): string[] {
+	const items = [...workflow.matchAll(/\{[^{}]*\bagent:\s*["'`]researcher["'`][^{}]*\}/g)].map((match) => match[0]);
+	return items.filter((item) => !/-T\d+\.md\b/.test(item)).map((item, index) => /\bkey:\s*["'`]([^"'`]+)/.exec(item)?.[1] ?? `item ${index + 1}`);
+}
+
 export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env, findFilings: (question: string, years: number) => Promise<CompanyFilings[]> = filingsForQuestion): void {
 	if (env.PI_SUBAGENT_CHILD === "1") return;
 	let question = "", since = 0, filings: Promise<CompanyFilings[]> = Promise.resolve([]);
@@ -98,6 +104,15 @@ export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
 			seen.set(path, text);
 			const problems = planProblems(question, text);
 			if (problems.length) notes.push(`[Feynman] Correct outputs/.plans/${name} before you start the researchers:\n- ${problems.join("\n- ")}`);
+		}
+		for (const name of (await readdir(dir).catch(() => [])).filter((entry) => entry.endsWith("-workflow.js"))) {
+			const path = resolve(dir, name);
+			if (((await stat(path).catch(() => undefined))?.mtimeMs ?? 0) < since - 2000) continue;
+			const text = await readFile(path, "utf8").catch(() => "");
+			if (!text || seen.get(path) === text) continue;
+			seen.set(path, text);
+			const missing = withoutBrief(text);
+			if (missing.length) notes.push(`[Feynman] Do not start outputs/.plans/${name} yet. These researchers have no brief: ${missing.join(", ")}. Write one file for each, ${name.replace(/-workflow\.js$/, "-T1.md")} and so on in outputs/.plans/, with its questions, its documents and the paths of its notes and fact ledger. Then name that file in the researcher's task in the workflow.`);
 		}
 		const drafts = resolve(ctx.cwd, "outputs", ".drafts");
 		for (const name of (await readdir(drafts).catch(() => [])).filter((entry) => entry.endsWith("-draft.md"))) {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { periodsAsked, planProblems, registerPlanCheck, unfinished, withQuestion } from "../extensions/research-tools/plan-check.js";
+import { periodsAsked, planProblems, registerPlanCheck, unfinished, withoutBrief, withQuestion } from "../extensions/research-tools/plan-check.js";
 
 const QUESTION = "Compare Acme and Bolt using their two most recent full fiscal years: revenue and membership fees.";
 
@@ -53,6 +53,9 @@ test("briefs get the exact question once, and plans of earlier runs stay as they
 	assert.equal(await written(), undefined);
 	assert.equal(withQuestion(QUESTION, readFileSync(brief, "utf8")), readFileSync(brief, "utf8"));
 	assert.equal(readFileSync(old, "utf8"), "Old brief");
+	writeFileSync(join(dir, "deal-workflow.js"), 'return await runs.all([{ key: "acme", agent: "researcher", task: "Collect revenue." }]);');
+	assert.match((await written())!.content[0]!.text, /no brief: acme\. .*deal-T1\.md/);
+	assert.equal(await written(), undefined);
 	const plan = join(dir, "deal.md");
 	writeFileSync(plan, "FY2026 and FY2025 revenue");
 	assert.equal(await written(), undefined);
@@ -62,4 +65,10 @@ test("briefs get the exact question once, and plans of earlier runs stay as they
 	assert.match((await written())!.content[0]!.text, /not looked up:\n- - FY2025 fees[\s\S]*Compare Acme/);
 	assert.equal(await written(), undefined);
 	assert.deepEqual(unfinished("## Gaps / not captured\nRisks [read, not saved]\nFees not captured (not found; searched for \"fee\", \"dues\")"), []);
+});
+
+test("a researcher's task names its brief", () => {
+	const item = (key: string, task: string) => `{ key: "${key}", agent: "researcher", task: "${task}" }`;
+	assert.deepEqual(withoutBrief(`runs.all([${item("a", "Read outputs/.plans/x-T1.md and write notes.")}, ${item("b", "Read outputs/.plans/x.md. Collect revenue.")}])`), ["b"]);
+	assert.deepEqual(withoutBrief('runs.all([{ key: "check", agent: "verifier", task: "Check the draft." }])'), []);
 });
