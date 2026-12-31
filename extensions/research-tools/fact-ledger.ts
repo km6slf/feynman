@@ -540,7 +540,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const facts = parseLedger(await readLedger(ledger)).facts, added: Fact[] = [];
 		for (const { source, sentence } of unsavedMeasures(question, pages, (text) => hasFigures(facts, text))) {
 			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
-			if ("fact" in result && !facts.has(result.fact.id)) added.push(result.fact);
+			// A note says that something about the quote is unclear, such as which part of the company it is about.
+			if ("fact" in result && !result.note && !facts.has(result.fact.id)) added.push(result.fact);
 		}
 		if (added.length) { await mkdir(dirname(ledger), { recursive: true }); await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join("")); }
 		for (const fact of added) kept.set(fact.id, fact);

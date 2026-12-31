@@ -29,6 +29,8 @@ test("figures for the question that nobody saved are found", () => {
 	const question = "Compare Bolt and Nut: e-commerce growth and membership fee income.", pages = [{ url: "https://bolt.example/10-k", content }];
 	assert.deepEqual(unsavedMeasures(question, pages, () => false).map(({ sentence }) => sentence).sort(), [fees, online].sort());
 	assert.deepEqual(unsavedMeasures(question, pages, (text) => text === fees).map(({ sentence }) => sentence), [online]);
+	const parts = ["Membership and other income increased 8.7% and 13.3% for fiscal 2026 and 2025, respectively", "Membership and other income increased 4.7% and 17.5% for fiscal 2026 and 2025, respectively"];
+	assert.deepEqual(unsavedMeasures(question, [{ url: "https://bolt.example/10-k", content: `${content} ${parts.join(`. ${"More words. ".repeat(50)}`)}. ${"More words. ".repeat(50)}` }], () => false).map(({ sentence }) => sentence).sort(), [fees, online].sort(), "which part of the company is not clear");
 	assert.deepEqual(unsavedMeasures(question, [{ url: "https://bolt.example/news", content: fees }], () => false), [], "a short page was read whole");
 });
 

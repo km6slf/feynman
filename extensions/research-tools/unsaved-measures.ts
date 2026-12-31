@@ -23,10 +23,12 @@ export function proseOf(passage: string): string | undefined {
 export function unsavedMeasures(question: string, pages: Page[], isSaved: (sentence: string) => boolean): { source: string; sentence: string; measure: string }[] {
 	const found: { source: string; sentence: string; measure: string }[] = [];
 	for (const page of pages.filter(({ content }) => content.length >= LONG)) for (const measure of measuresIn(question)) {
-		const sentences = [...new Set(figurePassages(measure, [page]).passages.slice(0, 12).flatMap((item) => proseOf(item.sentence) ?? []))];
-		for (const sentence of sentences.filter((text) => !isSaved(text) && !found.some((item) => item.sentence === text)).slice(0, 4)) found.push({ source: page.url, sentence, measure });
+		const all = [...new Set(figurePassages(measure, [page]).passages.flatMap((item) => proseOf(item.sentence) ?? []))], begins = (text: string) => text.split(/\s+/).slice(0, 5).join(" ").toLowerCase();
+		// "Membership income increased 8.7%" and "Membership income increased 4.7%": one is about a division, and only the heading above it says so.
+		const sentences = all.slice(0, 10).filter((text) => all.filter((other) => begins(other) === begins(text)).length === 1);
+		for (const sentence of sentences.filter((text) => !isSaved(text) && !found.some((item) => item.sentence === text)).slice(0, 6)) found.push({ source: page.url, sentence, measure });
 	}
-	return found.slice(0, 16);
+	return found.slice(0, 18);
 }
 
 /** The research notes that a command names, with the ledger that belongs to them: x-facts.jsonl for x-research-web.md. */
