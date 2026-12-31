@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { comparedWithoutBoth } from "../extensions/research-tools/both-sides.js";
+import { comparedWithoutBoth, oneSidedLead } from "../extensions/research-tools/both-sides.js";
+import { wrongDivisions } from "../extensions/research-tools/calculations.js";
 import { fuelLeftOut } from "../extensions/research-tools/meaning.js";
 
 test("a comparison of shares or rates gives the figure of both sides", () => {
@@ -17,4 +18,16 @@ test("a slowdown is not excused by the adjusted figures of the other company", (
 	const facts = new Map([["Faaaaaa", { claim: "Nut comparable sales", quote: "Comparable sales with fuel 4.3% 4.8%", source: "https://nut.example/10-k" }]]);
 	assert.equal(fuelLeftOut("Comparable-sales deceleration is more visible at Nut (4.8→4.3) than at Bolt (5.9→8.4 reported; adjusted 7.6→6.6).", facts).length, 1);
 	assert.deepEqual(fuelLeftOut("Adjusted comparable sales slowed at Bolt (7.6% → 6.6%).", facts), []);
+});
+
+test("proof of faster growth needs the rate of the other side", () => {
+	const nut = "; Nut looks like the larger business — net sales +4.7%, global eCommerce +24% in Q4, but slower stores";
+	assert.match(oneSidedLead(`Bolt looks like the higher-growth, membership-driven company — net sales +10.1%, digitally-enabled comp +21%, membership fees +11% — but carries risk${nut}.`)[0]!, /membership fees/);
+	assert.deepEqual(oneSidedLead(`Bolt looks like the higher-growth company — net sales +10.1%${nut}.`), []);
+	assert.deepEqual(oneSidedLead("Bolt is the higher-growth company (net sales +10.1%)."), []);
+});
+
+test("a written-out growth formula is rounded, not cut", () => {
+	assert.equal(wrongDivisions("Online sales: 99.6 ÷ 79.3 − 1 ≈ **+25.5%** [Faaaaaa]").length, 1);
+	assert.deepEqual(wrongDivisions("Online sales: 99.6 ÷ 79.3 − 1 ≈ +25.6%; 15.0 ÷ 12.1 − 1 = 24.0%"), []);
 });

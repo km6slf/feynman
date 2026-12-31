@@ -227,7 +227,7 @@ function wrongGrowth(text: string): string[] {
 		if (!b || /^(?:19|20)\d\d$/.test(digits(now!)) && /^(?:19|20)\d\d$/.test(digits(before!)) || nowUnit.slice(0, 1).toUpperCase() !== beforeUnit.slice(0, 1).toUpperCase()) return [];
 		const low = ((a - half(now!)) / (b + half(before!)) - 1) * 100, high = ((a + half(now!)) / (b - half(before!)) - 1) * 100, room = half(stated!) * 1.02;
 		// "35.8 ÷ 29.5 − 1 ≈ 21.0%" (21.4%): a reader who repeats a formula gets one result. "Up 11.1% from" can rest on exact amounts.
-		if (kind > 0 && Math.abs(rate - (a / b - 1) * 100) <= half(stated!) * 2.02) return [];
+		if (kind > 0 && Math.abs(rate - (a / b - 1) * 100) <= half(stated!) * 1.02) return [];
 		return kind === 0 && rate >= low - room && rate <= high + room ? [] : [`${match[0].replace(/\s+/g, " ")} is wrong: the result is ${((a / b - 1) * 100).toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
 	}));
 }

@@ -19,3 +19,21 @@ export function comparedWithoutBoth(sentence: string): string[] {
 		return own >= 2 ? [] : [`"${rank[0]}" compares two sides and does not give the figure of each. Work out the same measure for both from the saved facts, such as online sales ÷ net sales, put both percentages with their fact IDs beside the claim, and turn it round or remove it if they do not support it`];
 	});
 }
+
+const MEASURES: [string, RegExp][] = [
+	["membership fees", /\bmembership\b|\bfee income\b/i], ["online sales", /\bdigital(?:ly-enabled)?\b|\be-?commerce\b|\bonline\b/i],
+	["comparable sales", /\bcomp(?:s\b|arable)/i], ["net sales or revenue", /\b(?:net sales|revenues?)\b/i], ["operating income", /\boperating (?:income|profit)\b/i],
+];
+
+/**
+ * "Bolt is the higher-growth company: net sales +10.1%, fees +11%; Nut is larger: net sales +4.7%": the fees of Nut grew by
+ * 16%, and the text says nothing about them. A measure given as proof of faster growth needs the rate of the other side.
+ */
+export function oneSidedLead(sentence: string): string[] {
+	const text = sentence.replace(/\[[^\]]*\]/g, " ").replace(/\*+/g, ""), sides = text.split(/;\s(?![^()]*\))/);
+	const at = sides.findIndex((side) => /\b(?:higher|faster|stronger)[- ]growth\b|\bfaster[- ]growing\b|\bgrowth leader\b/i.test(side));
+	if (at < 0 || sides.length < 2 || /^\s*\|/.test(text)) return [];
+	const withRate = (side: string) => side.split(/,\s|\s[—–]\s|\bbut\b/).filter((part) => /\d\s?%/.test(part)), others = sides.filter((_, index) => index !== at).flatMap(withRate);
+	const missing = MEASURES.filter(([, words]) => withRate(sides[at]!).some((part) => words.test(part)) && !others.some((part) => words.test(part))).map(([name]) => name);
+	return missing.length ? [`faster growth is claimed with ${missing.join(" and ")}, and the rate of the other side is not given for ${missing.length > 1 ? "them" : "it"}. Look it up in the facts or work it out for the same year. If the other side grew faster in it, say so or leave the measure out`] : [];
+}
