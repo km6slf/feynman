@@ -445,7 +445,7 @@ export function serviceNotInFact(sentence: string, quotes: string[]): string[] {
 
 /** "FY2025 is largely parallel": the reader asked for the risks of both years and gets them for one. */
 export function risksNotNamed(sentence: string): string[] {
-	const words = /\b(?:FY\s?|fiscal (?:year )?)\d{2,4}(?: 10-K| report)?(?: is| was| has)?(?: a)? (?:largely|broadly|mostly|substantially|very) (?:parallel|similar|the same|identical|unchanged)\b/i.exec(sentence.replace(TAGS, ""))?.[0];
+	const words = /\b(?:FY\s?|fiscal (?:year )?)\d{2,4}(?: 10-K| report)?(?:(?: is| was| has)?(?: a)? (?:largely|broadly|mostly|substantially|very) (?:parallel|similar|the same|identical|unchanged)|(?: carries| has| lists| repeats| names)(?: largely| broadly| mostly)? the same (?:\w+ )?(?:categories|themes|risks?|factors))\b/i.exec(sentence.replace(TAGS, ""))?.[0];
 	return words && /\brisks?\b|\bItem 1A\b/i.test(sentence) ? [`"${words}" does not tell the reader which risks. Name those that the report of that year gives, with a fact from that report, and what differs`] : [];
 }
 

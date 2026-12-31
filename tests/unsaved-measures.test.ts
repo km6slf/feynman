@@ -70,6 +70,31 @@ test("a researcher that reads on without saving keeps the key figures, and its n
 	}
 });
 
+test("the risks of an annual report are saved when the user asked for risks", async () => {
+	const before = process.env.PI_WEB_ACCESS_CACHE_ROOT, risk = "Risks associated with our suppliers could adversely affect our financial performance.";
+	const url = "https://bolt.example/10-k", content = `${cover}\nItem 1A. Risk Factors\n${"Words about the shops.\n".repeat(400)}${risk}\nItem 1B. Unresolved Staff Comments\nNone.`;
+	const claims = async (question: string) => {
+		const dir = mkdtempSync(join(tmpdir(), "risks-")), notes = join(dir, "outputs/.drafts/x-research-bolt.md");
+		for (const path of ["outputs/.plans", "outputs/.drafts", "web-search-cache"]) mkdirSync(join(dir, path), { recursive: true });
+		writeFileSync(join(dir, "outputs/.plans/x-T1.md"), `Brief\n\n${QUESTION_HEADING}\n\n${question}`);
+		writeFileSync(join(dir, "web-search-cache/abc.json"), JSON.stringify({ urls: [{ url, title: "bolt-20260131", content }] }));
+		process.env.PI_WEB_ACCESS_CACHE_ROOT = dir;
+		type Hook = (event: unknown, ctx: unknown) => Promise<{ content: { text: string }[] } | undefined>;
+		const hooks: Hook[] = [];
+		registerFactLedgerTools({ registerTool: () => {}, on: (name: string, handler: Hook) => { if (name === "tool_result") hooks.push(handler); }, getActiveTools: () => [] } as never);
+		const after = async (event: object) => (await Promise.all(hooks.map((handler) => handler({ content: [], input: {}, ...event }, { cwd: dir })))).flatMap((reply) => reply?.content ?? []).map(({ text }) => text).join("\n");
+		await after({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text: content.slice(0, 5000) }], details: { responseId: "abc", urls: [url] } });
+		writeFileSync(notes, "Risks: not extracted.");
+		return after({ toolName: "write", input: { path: notes } });
+	};
+	try {
+		assert.ok((await claims("Compare Bolt and Nut: membership fee income and main disclosed risks.")).includes(risk));
+		assert.ok(!(await claims("Compare Bolt and Nut: membership fee income.")).includes(risk));
+	} finally {
+		if (before === undefined) delete process.env.PI_WEB_ACCESS_CACHE_ROOT; else process.env.PI_WEB_ACCESS_CACHE_ROOT = before;
+	}
+});
+
 test("a researcher that looks up more and more has to write its notes first", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "notes-"));
 	mkdirSync(join(dir, "outputs/.drafts"), { recursive: true });

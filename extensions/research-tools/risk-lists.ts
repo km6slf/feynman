@@ -1,6 +1,6 @@
 export type ThinList = { line: number; text: string; conflict: string };
 
-const SUBJECTS: Record<string, RegExp> = {
+export const SUBJECTS: Record<string, RegExp> = {
 	competition: /\bcompetit/i, "cyberattacks and information systems": /\bcyber|\binformation (?:and financial )?systems?\b|\bIT[- ]systems?\b|\bdata breach/i, suppliers: /\bsuppl(?:y|ier)/i,
 	"employees and wages": /\b(?:employees|associates|labou?r|wages?)\b/i, currencies: /\bforeign[- ]exchange\b|\bcurrenc|\bFX\b/i, "trade law and tariffs": /\btariffs?\b|\btrade (?:law|polic|restrict)|\btax(?:\/| and )trade\b/i,
 	"the economy": /\bmacro-?economic|\beconomic (?:factors|conditions)|\binflation/i, "disasters and climate": /\bnatural disasters?\b|\bclimate\b|\bcatastroph/i, pandemics: /\bpandemics?\b|\bepidemics?\b/i, litigation: /\blitigation\b|\blegal proceedings\b/i,

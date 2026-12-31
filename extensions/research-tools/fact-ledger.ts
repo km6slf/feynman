@@ -16,6 +16,7 @@ import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
 import { foreignInList } from "./list-subjects.js";
 import { shortLedger } from "./ledger-view.js";
+import { riskSentences } from "./risk-sentences.js";
 import { risksLeftOut, thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
@@ -588,6 +589,11 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// A note says that something about the quote is unclear, such as which part of the company it is about.
 			if ("fact" in result && !result.note && !facts.has(result.fact.id)) added.push(result.fact);
 		}
+		// Researchers saved risks from the latest annual report only, in most runs.
+		for (const { source, sentence } of /\brisks?\b/i.test(question) ? pages.flatMap(riskSentences) : []) {
+			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
+			if ("fact" in result && !facts.has(result.fact.id) && !added.some(({ id }) => id === result.fact.id)) added.push(result.fact);
+		}
 		if (added.length) { await mkdir(dirname(ledger), { recursive: true }); await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join("")); }
 		for (const fact of added) kept.set(fact.id, fact);
 		return added;
@@ -609,7 +615,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const totals = wrongTotals(notes).map(({ line, figure, working }) => `- line ${line}: the notes say ${figure}, but ${working}`);
 		const wrong = totals.length ? `These totals in your notes do not add up. Correct them, and every growth rate that you calculated from them:\n${totals.join("\n")}` : "";
 		if (!left.length) return wrong ? say(wrong) : undefined;
-		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`);
+		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures and risks for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, the risks under the year of their report, and correct any line that calls such a figure or risk missing:\n${list(left)}`);
 	});
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
 

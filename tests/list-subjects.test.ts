@@ -42,5 +42,6 @@ test("shares of two measures are not one that grew", () => {
 
 test("the risks of the other year have to be named", () => {
 	assert.equal(risksNotNamed("Bolt (FY2026 10-K Item 1A; FY2025 largely parallel) [Faaaaaa]:").length, 1);
+	assert.equal(risksNotNamed("Risks: tariffs [Faaaaaa]. FY2025 carries the same four categories (Strategic, Operational).").length, 1);
 	assert.deepEqual(risksNotNamed("FY2025 sales were largely similar."), []);
 });
