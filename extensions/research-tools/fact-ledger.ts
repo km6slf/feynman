@@ -14,6 +14,7 @@ import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page
 import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { quarterNotSaid } from "./quarter-rates.js";
+import { describeOther, otherCompany } from "./other-company.js";
 import { comparedWithoutBoth, oneSidedLead } from "./both-sides.js";
 import { cutOffName, onlineAgainstAll, partAsWhole, sourceOfGrowth } from "./whole-or-part.js";
 import { fuelLeftOut, fasterWithoutRates, growthOfAPart, claimAgainstItsFigures, decliningButPositive, mixedShareFacts, risksNotNamed, serviceNotInFact, scopeWithoutFact, addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, wrongMultiples, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
@@ -338,6 +339,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 			} else if (!ids.length && sentence.replace(/[^\p{L}]/gu, "").length > 40 && !/^\s*\|/.test(sentence)) untagged.push(row);
 		}
 	}
+	for (const item of otherCompany(withTags(markdown, facts), facts)) wrongMeanings.push({ line: item.line, text: item.text, ids: item.ids, conflicts: [describeOther(item)] });
 	// An agent can save the figure and still leave "not disclosed" in the text, also with a list of searches.
 	for (const row of absent) {
 		const savedAs = factsAgainst(row.text, [...facts.values()].filter(({ id }) => !used.has(id)), quantities).map(({ id }) => id);
@@ -629,7 +631,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		const notes = `${written}${more}`, left = [...kept.values()].filter(({ id }) => !notes.includes(id));
 		kept.clear();
 		const totals = wrongTotals(notes).map(({ line, figure, working }) => `- line ${line}: the notes say ${figure}, but ${working}`);
-		const wrong = totals.length ? `These totals in your notes do not add up. Correct them, and every growth rate that you calculated from them:\n${totals.join("\n")}` : "";
+		const foreign = otherCompany(notes, parseLedger(await readFile(found.ledger, "utf8").catch(() => "")).facts).map((item) => `- line ${item.line}, "${item.text.slice(-90)}": ${describeOther(item)}`);
+		const mixed = foreign.length ? `All researchers save to one ledger, and these lines of your notes use facts of another company:\n${foreign.slice(0, 12).join("\n")}` : "";
+		const sums = totals.length ? `These totals in your notes do not add up. Correct them, and every growth rate that you calculated from them:\n${totals.join("\n")}` : "";
+		const wrong = [mixed, sums].filter(Boolean).join("\n\n");
 		if (!left.length) return wrong ? say(wrong) : undefined;
 		return say(`${wrong ? `${wrong}\n\n` : ""}The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`);
 	});
