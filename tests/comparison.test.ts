@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { asksToCompare, compare, ownRankings, ownText, placeComparison, registerComparison } from "../extensions/research-tools/comparison.js";
+import { asksToCompare, compare, gaps, ownRankings, ownText, placeComparison, registerComparison } from "../extensions/research-tools/comparison.js";
 import { type Fact, registerFactLedgerTools } from "../extensions/research-tools/fact-ledger.js";
 import { sourceKey } from "../extensions/research-tools/source-text.js";
 
@@ -24,9 +24,9 @@ const INCOME = { name: "Operating income", shareOf: "Net sales", values: values(
 test("code works out growth and shares and ranks both sides", () => {
 	const { text, problems } = compare([SALES, INCOME], facts);
 	assert.deepEqual(problems, []);
-	assert.match(text, /\| Growth of net sales \| FY2026 \| \+20\.0% \(our calculation from \[Faaaaa1\]: 120 ÷ 100 − 1\) \| \+5\.0%/);
-	assert.match(text, /The amount of net sales was larger at Bolt than at Acme in FY2026\. Growth of net sales was higher at Acme than at Bolt in FY2026 \(\+20\.0% against \+5\.0%\)\./);
-	assert.match(text, /The figure for operating income as a share of net sales was higher at Acme than at Bolt in FY2025 \(5% against 2%\) and FY2026 \(4% against 3%\)\. From FY2025 to FY2026, the figure for operating income as a share of net sales fell at Acme and rose at Bolt\./);
+	assert.match(text, /\| Net sales growth \| FY2026 \| \+20\.0% \(our calculation from \[Faaaaa1\]: 120 ÷ 100 − 1\) \| \+5\.0%/);
+	assert.match(text, /Bolt had the larger net sales in FY2026, compared with Acme\. Net sales growth was higher at Acme than at Bolt in FY2026 \(\+20\.0% against \+5\.0%\)\./);
+	assert.match(text, /Operating margin on net sales was higher at Acme than at Bolt in FY2025 \(5% against 2%\) and FY2026 \(4% against 3%\)\. From FY2025 to FY2026, operating margin on net sales fell at Acme and rose at Bolt\./);
 });
 
 test("a figure that is not in its fact, a quarter, and mixed units are refused", () => {
@@ -43,9 +43,9 @@ test("code keeps its section, and rankings in other words are sent back", () => 
 	assert.ok(placed.indexOf("## Summary") < placed.indexOf("## Comparison by figures") && placed.indexOf("## Comparison by figures") < placed.indexOf("## Risks"));
 	assert.equal(placeComparison(placed.replace("higher at Acme", "higher at Bolt"), compared.text), placed);
 	assert.equal(ownText(placed).split("\n").length, placed.split("\n").length);
-	assert.doesNotMatch(ownText(placed), /Growth of net sales/);
+	assert.doesNotMatch(ownText(placed), /Net sales growth/);
 	assert.deepEqual(ownRankings(placed, compared), []);
-	const added = `${placed}\n\nAcme grew faster than Bolt.\n\n- Bolt: stronger margins.\n\nBolt's margin rose. Growth of net sales was higher at Acme than at Bolt in FY2026 (+20.0% against +5.0%).`;
+	const added = `${placed}\n\nAcme grew faster than Bolt.\n\n- Bolt: stronger margins.\n\nBolt's margin rose. Net sales growth was higher at Acme than at Bolt in FY2026 (+20.0% against +5.0%).`;
 	assert.deepEqual(ownRankings(added, compared), ["Acme grew faster than Bolt.", "- Bolt: stronger margins."]);
 	assert.deepEqual(["Compare Acme and Bolt", "Acme vs. Bolt margins", "How do solar cells age?"].map(asksToCompare), [true, true, false]);
 });
@@ -65,11 +65,24 @@ test("the tool saves the comparison, and the check puts it back into the text", 
 	writeFileSync(join(cwd, path), real("# Deal\n\n## Summary\n\nAcme sold $120 million in FY2026 [Faaaaa1]. Bolt had stronger sales than Acme.\n"));
 	const first = await run("feynman_fact_check", { path, ledger });
 	assert.deepEqual([first.ok, (first.ownRankings as { sentences: string[] }).sentences], [false, ["Bolt had stronger sales than Acme."]]);
-	assert.match(readFileSync(join(cwd, path), "utf8"), /## Comparison by figures[\s\S]*Growth of net sales/);
+	assert.match(readFileSync(join(cwd, path), "utf8"), /## Comparison by figures[\s\S]*Net sales growth/);
 	writeFileSync(join(cwd, path), readFileSync(join(cwd, path), "utf8").replace(" Bolt had stronger sales than Acme.", ""));
 	const second = await run("feynman_fact_check", { path, ledger, output: "deal.md" });
 	assert.equal(second.ok, true, JSON.stringify(second));
 	const report = readFileSync(join(cwd, "deal.md"), "utf8");
 	assert.match(report, /\+20\.0% \(our calculation[^)]*120 ÷ 100 − 1\)/);
 	assert.doesNotMatch(report, /\[F[0-9a-f]{6}/);
+});
+
+test("segments are added up, and measures of the question that are missing are named", () => {
+	const segments = new Map([...facts, fact("Fccccc1", "Bolt online sales were $9.6 billion in fiscal 2026 at home.", BOLT), fact("Fccccc2", "Bolt online sales were $5.8 billion in fiscal 2026 abroad.", BOLT), fact("Fccccc3", "Acme online sales were $2.0 billion in fiscal 2026.", ACME)]);
+	const online = { name: "Online sales", values: values([["Acme", "FY2026", "$2.0 billion", "Fccccc3"], ["Bolt", "FY2026", "$9.6 billion + $5.8 billion", "Fccccc1, Fccccc2"]]) };
+	const { text, problems } = compare([online], segments);
+	assert.deepEqual(problems, []);
+	assert.match(text, /\$15\.4 billion \(our calculation from \[Fccccc1, Fccccc2\]: 9\.6 \+ 5\.8\) \|/);
+	assert.match(text, /Bolt had the larger online sales in FY2026/);
+	const question = "Compare Acme and Bolt: revenue, operating margin, e-commerce growth, and membership fee income.";
+	assert.deepEqual(gaps([INCOME, online], question), ['The question asks for "membership fee income", and no measure covers it.']);
+	assert.deepEqual(gaps([{ ...SALES, values: SALES.values.slice(1) }], ""), ["Net sales: FY2025 has a figure for Bolt and none for Acme."]);
+	assert.doesNotMatch(compare([{ ...SALES, shareOf: "Net sales" }], facts).text, /share of/);
 });

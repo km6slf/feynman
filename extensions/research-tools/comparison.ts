@@ -6,12 +6,13 @@ import { Type } from "typebox";
 
 import { amount } from "./calculations.js";
 import { checkDraft, type Fact, parseLedger, type Quantity, quantities, sentences } from "./fact-ledger.js";
+import { measuresIn, projectQuestion, topicWords } from "./figure-search.js";
 import { formatText } from "./science-database-utils.js";
 
 type Value = { subject: string; period: string; figure: string; fact: string };
 export type Measure = { name: string; values: Value[]; shareOf?: string; notSameMeasure?: string };
 export type Comparison = { subjects: string[]; text: string; problems: string[] };
-type Cell = { number: number; shown: string; ids: string[]; operand: string };
+type Cell = { number: number; shown: string; ids: string[]; operand: string; worked?: boolean };
 type Row = { name: string; rate: boolean; cells: Map<string, Cell>; note?: string };
 
 const key = (subject: string, period: string) => `${subject}\n${period}`;
@@ -29,6 +30,22 @@ function read(figure: string, fact: Fact): Cell | undefined {
 	return Number.isFinite(number) ? { number, shown: figure.trim(), ids: [fact.id], operand: /\d+(?:,\d{3})*(?:\.\d+)?/.exec(item.text)?.[0] ?? item.value } : undefined;
 }
 
+/** "$99.6 billion + $35.8 billion" from two facts: the segments of a subject that gives no total. */
+function readAll(figure: string, ids: string, facts: Map<string, Fact>): { cell?: Cell; parts: { figure: string; id: string }[]; unknown: string[] } {
+	const known = [...ids.matchAll(/\bF[0-9a-f]{6}\b/g)].map(([id]) => id), unknown = known.length ? known.filter((id) => !facts.has(id)) : [ids];
+	const written = figure.split(/\s\+\s/).map((part) => part.trim()), own = known.flatMap((id) => facts.get(id) ?? []);
+	const parts = written.map((part, index) => ({ figure: part, id: (own.find((fact) => quantities(part).every((item) => quantities(`${fact.quote} ${fact.claim}`).some((other) => other.value === item.value))) ?? own[index] ?? own[0])?.id ?? "" }));
+	if (unknown.length) return { parts, unknown };
+	const cells = parts.map((part) => read(part.figure, facts.get(part.id)!));
+	if (cells.some((cell) => !cell)) return { parts, unknown };
+	if (cells.length === 1) return { cell: cells[0]!, parts, unknown };
+	const first = cells[0]!, operand = cells.map((cell) => cell!.operand).join(" + "), used = [...new Set(parts.map(({ id }) => id))];
+	const units = parts.map((part) => part.figure.replace(/[\d.,]+/, "#")), sum = cells.reduce((total, cell) => total + cell!.number, 0), digits = Math.max(...cells.map((cell) => cell!.operand.split(".")[1]?.length ?? 0));
+	if (new Set(units).size > 1 || /%/.test(figure)) return { parts, unknown };
+	const total = (sum / (first.number / Number(first.operand.replace(/,/g, "")))).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+	return { cell: { number: sum, shown: `${units[0]!.replace("#", total)} (our calculation from [${used.join(", ")}]: ${operand})`, ids: used, operand: `(${operand})`, worked: true }, parts, unknown };
+}
+
 /**
  * Writes the comparison of two or more subjects from saved facts: a table, and one or two sentences for each measure.
  * Agents copied figures correctly and then compared them wrongly: growth of one year "over two years", margins on two
@@ -43,13 +60,13 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 	for (const { name, values, notSameMeasure } of measures) {
 		const cells = new Map<string, Cell>(), kinds = new Set<boolean>();
 		for (const { subject, period, figure, fact: id } of values) {
-			const fact = facts.get(id.replace(/[[\]\s]/g, "")), cell = fact && read(figure, fact);
-			if (!fact) { problems.push(`${name}, ${subject} ${period}: no saved fact ${id}.`); continue; }
-			if (!cell) { problems.push(`${name}, ${subject} ${period}: give one figure with its unit, such as "$297,247 million" or "8.4%", not "${figure}".`); continue; }
+			const { cell, parts, unknown } = readAll(figure, id, facts);
+			if (unknown.length) { problems.push(`${name}, ${subject} ${period}: no saved fact ${id}.`); continue; }
+			if (!cell) { problems.push(`${name}, ${subject} ${period}: give one figure with its unit, such as "$297,247 million" or "8.4%", or segments of one unit as "$99.6 billion + $35.8 billion", not "${figure}".`); continue; }
 			if (cells.has(key(subject, period))) problems.push(`${name}, ${subject} ${period}: two figures. Give one, or make two measures with different names.`);
 			cells.set(key(subject, period), cell);
 			kinds.add(/%/.test(figure));
-			inputs.push(`${subject}'s ${name.charAt(0).toLowerCase()}${name.slice(1)}: ${figure} in ${period} [${fact.id}].`);
+			for (const part of parts) inputs.push(`${subject}'s ${lower(name)}: ${part.figure} in ${period} [${part.id}].`);
 		}
 		if (kinds.size > 1) problems.push(`${name}: amounts and percentages are mixed. Make a measure of each.`);
 		rows.push({ name, rate: kinds.has(true), cells, ...(notSameMeasure ? { note: notSameMeasure } : {}) });
@@ -59,7 +76,7 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 	for (const item of [...found.figuresNotInFact, ...found.unknownFacts, ...found.swappedLabels, ...found.wrongSubjects, ...found.wrongMeanings]) {
 		problems.push(`${item.text} ${item.conflicts?.join(". ") ?? (item.names ? `The fact is not about ${item.names.join(", ")}` : item.columns ? `The table's columns say: ${item.columns}` : `The fact does not state this figure${item.savedAs?.length ? `. These do: ${item.savedAs.join(", ")}` : ""}`)}`);
 	}
-	for (const { name, shareOf } of measures.filter((measure) => measure.shareOf)) {
+	for (const { name, shareOf } of measures.filter((measure) => measure.shareOf && measure.shareOf !== measure.name)) {
 		const top = rows.find((row) => row.name === name)!, base = rows.find((row) => row.name === shareOf);
 		if (!base || base.rate || top.rate) { problems.push(`${name}: shareOf must name another measure in amounts, such as "Net sales".`); continue; }
 		const cells = new Map([...top.cells].flatMap(([at, cell]) => {
@@ -68,7 +85,7 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 			const number = cell.number / under.number * 100, ids = [...new Set([...cell.ids, ...under.ids])];
 			return [[at, { number, shown: `${number.toFixed(2)}% (our calculation from [${ids.join(", ")}]: ${cell.operand} ÷ ${under.operand})`, ids: [], operand: "" }] as [string, Cell]];
 		}));
-		rows.splice(rows.indexOf(top) + 1, 0, { name: `${name} as a share of ${lower(shareOf!)}`, rate: true, cells });
+		rows.splice(rows.indexOf(top) + 1, 0, { name: shareName(name, shareOf!), rate: true, cells });
 	}
 	if (problems.length) return { subjects, text: "", problems };
 
@@ -82,9 +99,9 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 	for (const row of rows) {
 		for (const period of periods) {
 			const cells = subjects.map((subject) => row.cells.get(key(subject, period)));
-			if (cells.some(Boolean)) table.push(`| ${row.name} | ${period} | ${cells.map((cell) => (cell ? `${cell.shown}${cell.ids.length ? ` [${cell.ids.join(", ")}]` : ""}` : "–")).join(" | ")} |`);
+			if (cells.some(Boolean)) table.push(`| ${row.name} | ${period} | ${cells.map((cell) => (cell ? `${cell.shown}${cell.ids.length && !cell.worked ? ` [${cell.ids.join(", ")}]` : ""}` : "–")).join(" | ")} |`);
 			const grown = subjects.map((subject) => growth(row, subject, period));
-			if (grown.some(Boolean)) table.push(`| Growth of ${lower(row.name)} | ${period} | ${grown.map((item) => item?.shown ?? "–").join(" | ")} |`);
+			if (grown.some(Boolean)) table.push(`| ${row.name} growth | ${period} | ${grown.map((item) => item?.shown ?? "–").join(" | ")} |`);
 		}
 		const lines = row.note ? [`The figures for ${lower(row.name)} do not measure the same thing (${row.note}), so they are not ranked.`] : [
 			...rank(row.name, row.rate ? "was" : "amounts", periods, subjects, (subject, period) => row.cells.get(key(subject, period))?.number),
@@ -96,8 +113,11 @@ export function compare(measures: Measure[], facts: Map<string, Fact>): Comparis
 	return { subjects, problems, text: [...table, "", "What the table shows:", "", ...text, "", "Fiscal years with the same number can end in different months."].join("\n") };
 }
 
+/** "Operating income" and "Net sales" give "Operating margin on net sales". */
+const shareName = (name: string, base: string) => { const kind = /^(operating|net|gross)\s+(?:income|profit)$/i.exec(name.trim())?.[1]; return kind ? `${kind} margin on ${lower(base)}` : `${name} as a share of ${lower(base)}`; };
+
 /** "Net sales" inside a sentence, but "U.S. sales" and "EPS" as they are. */
-const lower = (name: string) => (/^\p{Lu}\p{Ll}/u.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+const lower = (name: string) => (/^\p{Lu}[\p{Ll}-]/u.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name);
 
 type Get = (subject: string, period: string) => number | undefined;
 
@@ -114,24 +134,24 @@ function rank(name: string, what: "was" | "amounts" | "growth", periods: string[
 	}
 	const unit = (value: number) => (what === "growth" ? signed(value) : `${Number(value.toFixed(2))}%`);
 	const inYears = (at: string[], names: string[]) => list(at.map((period) => `${period} (${names.map((name) => unit(get(name, period)!)).join(" against ")})`));
-	const about = `${what === "growth" ? "Growth of" : what === "amounts" ? "The amount of" : "The figure for"} ${lower(name)}`;
+	const about = what === "growth" ? `${name} growth` : name;
 	return [...by].map(([order, at]) => {
 		const names = order.split("\n"), rest = list(names.slice(1));
-		if (!order) return `${about} was the same in ${list(at)}.`;
+		if (!order) return `${about}: the same for each in ${list(at)}.`;
 		if (names.length > 2) return `${about} in ${list(at)}, from highest to lowest: ${names.join(", ")}.`;
-		return what === "amounts" ? `${about} was larger at ${names[0]} than at ${rest} in ${list(at)}.` : `${about} was higher at ${names[0]} than at ${rest} in ${inYears(at, names)}.`;
+		return what === "amounts" ? `${names[0]} had the larger ${lower(name)} in ${list(at)}, compared with ${rest}.` : `${about} was higher at ${names[0]} than at ${rest} in ${inYears(at, names)}.`;
 	});
 }
 
 /** "From FY2025 to FY2026, the operating margin rose at Acme and fell at Bolt." */
 function moved(name: string, periods: string[], subjects: string[], get: Get): string[] {
 	const ways = subjects.flatMap((subject) => {
-		const own = periods.filter((period) => get(subject, period) !== undefined), [from, to] = [own[0], own.at(-1)];
+		const common = periods.filter((period) => subjects.every((item) => get(item, period) !== undefined)), own = common.length > 1 ? common : periods.filter((period) => get(subject, period) !== undefined), [from, to] = [own[0], own.at(-1)];
 		if (!from || !to || from === to) return [];
 		const change = get(subject, to)! - get(subject, from)!;
 		return [{ span: `From ${from} to ${to}`, words: `${same(change, 0) ? "did not change" : change > 0 ? "rose" : "fell"} at ${subject}` }];
 	});
-	return [...new Set(ways.map(({ span }) => span))].map((span) => `${span}, the figure for ${lower(name)} ${list(ways.filter((way) => way.span === span).map(({ words }) => words))}.`);
+	return [...new Set(ways.map(({ span }) => span))].map((span) => `${span}, ${lower(name)} ${list(ways.filter((way) => way.span === span).map(({ words }) => words))}.`);
 }
 
 const RANKS = /\b(?:faster|slower|higher|lower|larger|smaller|bigger|greater|stronger|weaker|steadier|thinner|wider|richer|better|worse|outpac\w+|outgr\w+|exceed\w*|surpass\w*|lead(?:s|ing)?|lag\w*|ahead of|behind|clearest|stands? out|superior|more than|less than|twice|double)\b/i;
@@ -174,6 +194,20 @@ export function ownText(markdown: string): string {
 /** A question such as "compare A and B as investments". */
 export const asksToCompare = (question: string): boolean => /\b(?:compar\w+|versus|vs\.?)(?=\s)/i.test(question);
 
+const telling = (text: string) => topicWords(text.replace(/\b(?:e-?commerce|digital\w*|online)\b/gi, "online")).filter((word) => !/^(?:sales?|growth|income|revenues?|rates?|margins?|total|net)$/i.test(word));
+
+/** What a reader would miss: measures of the question that were not given, and growth that one subject lacks. */
+export function gaps(measures: Measure[], question: string): string[] {
+	const names = measures.map(({ name }) => telling(name)), periods = [...new Set(measures.flatMap(({ values }) => values.map(({ period }) => period)))].sort();
+	const missing = measuresIn(question).filter((measure) => telling(measure).length && !names.some((words) => telling(measure).some((word) => words.includes(word)))).map((measure) => `The question asks for "${measure}", and no measure covers it.`);
+	const subjects = [...new Set(measures.flatMap(({ values }) => values.map(({ subject }) => subject)))];
+	const uneven = measures.flatMap(({ name, values }) => periods.flatMap((period) => {
+		const has = subjects.filter((subject) => values.some((value) => value.subject === subject && value.period === period)), lacks = subjects.filter((subject) => !has.includes(subject));
+		return has.length && lacks.length ? [`${name}: ${period} has a figure for ${list(has)} and none for ${list(lacks)}.`] : [];
+	}));
+	return [...missing, ...uneven];
+}
+
 /** The files of a comparison stand beside the fact ledger. */
 export const comparisonPath = (ledger: string): string => ledger.replace(/(?:-facts)?\.jsonl$/, "-comparison.json");
 
@@ -182,6 +216,7 @@ export async function savedComparison(ledger: string): Promise<Comparison | unde
 }
 
 export function registerComparison(pi: ExtensionAPI): void {
+	const told = new Set<string>();
 	pi.registerTool({
 		name: "feynman_compare",
 		label: "Compare Subjects From Facts",
@@ -190,12 +225,12 @@ export function registerComparison(pi: ExtensionAPI): void {
 		parameters: Type.Object({
 			ledger: Type.String({ description: "Ledger file, such as outputs/.drafts/<slug>-facts.jsonl." }),
 			measures: Type.Array(Type.Object({
-				name: Type.String({ description: "What is measured, with its basis, such as \"Net sales\" or \"Comparable sales, with fuel\"." }),
+				name: Type.String({ description: "What is measured, with its basis, such as \"Net sales\" or \"Comparable sales, with fuel\". Make two measures when one subject gives amounts and the other only rates." }),
 				values: Type.Array(Type.Object({
 					subject: Type.String({ description: "Short name, the same in every measure." }),
 					period: Type.String({ description: "Full year, such as FY2026." }),
-					figure: Type.String({ description: "One figure with its unit, as in the fact: \"$297,247 million\" or \"8.4%\"." }),
-					fact: Type.String({ description: "ID of the fact that states it, such as F1a2b3c." }),
+					figure: Type.String({ description: "One figure with its unit, as in the fact: \"$297,247 million\" or \"8.4%\". Segments without a total: \"$99.6 billion + $35.8 billion\"." }),
+					fact: Type.String({ description: "ID of the fact that states it, such as F1a2b3c. For segments, the IDs with commas." }),
 				})),
 				shareOf: Type.Optional(Type.String({ description: "Name of another measure, to add the share of it. For operating income, \"Net sales\" gives the operating margin on the same basis for each subject." })),
 				notSameMeasure: Type.Optional(Type.String({ description: "Only when the subjects define the measure differently: how the definitions differ. The figures are then shown but not ranked." })),
@@ -205,13 +240,16 @@ export function registerComparison(pi: ExtensionAPI): void {
 			const ledger = resolve(ctx?.cwd ?? process.cwd(), params.ledger);
 			const { facts } = parseLedger(await readFile(ledger, "utf8"));
 			const result = compare(params.measures, facts), path = comparisonPath(ledger);
+			// Told once for each comparison: a subject may not publish the figure.
+			const missing = result.problems.length || told.has(path) ? [] : gaps(params.measures, projectQuestion(ctx?.cwd ?? process.cwd()));
+			if (missing.length) told.add(path);
 			if (!result.problems.length) {
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, JSON.stringify(result));
 			}
 			const reply = result.problems.length
 				? { ok: false, problems: result.problems, action: "Nothing was written. Correct these values, or save the missing figure with feynman_fact_save, and call this tool again with all measures." }
-				: { ok: true, comparison: result.text, action: "Code puts this text into the draft, as the section \"Comparison by figures\", and keeps it there. Do not write that section or these tables yourself. Elsewhere, describe each subject by itself, or repeat a sentence of this text word for word. Do not say in your own words who is higher, faster or larger." };
+				: { ok: true, ...(missing.length ? { incomplete: { missing, action: "Look in the ledger for these figures, also as segments that add up to a total. Save what the sources state with feynman_fact_save, and call this tool once more with all measures. If a source does not state a figure, leave it out." } } : {}), comparison: result.text, action: "Code puts this text into the draft, as the section \"Comparison by figures\", and keeps it there. Do not write that section or these tables yourself. Elsewhere, describe each subject by itself, or repeat a sentence of this text word for word. Do not say in your own words who is higher, faster or larger." };
 			return { content: [{ type: "text" as const, text: formatText(reply) }], details: reply };
 		},
 	});
