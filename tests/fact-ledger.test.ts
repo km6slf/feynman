@@ -807,6 +807,12 @@ test("amounts near a searched term are shown when no fact carries them", () => {
 	assert.deepEqual(figuresLeftOut("Sales rose.", [], pages, quantities), []);
 });
 
+test("no standalone line is a claim of absence", () => {
+	const count = (text: string) => checkDraft(`# T\n\n${text}\n`, new Map()).absences.length;
+	assert.deepEqual(['Bolt: no standalone "membership fee income" line; it reports a broader one.', "Bolt has no separate membership-fee line.", "The shop has no separate entrance."].map(count), [1, 1, 0]);
+	assert.ok(topicsOf('Bolt: no standalone "membership fee income" line.').includes("membership fee"));
+});
+
 test("growth is worked out from saved amounts instead of called not disclosed", () => {
 	const facts = [{ id: "F111111", claim: "Acme U.S. eCommerce net sales were $99.6 billion in fiscal 2026 and $79.3 billion in fiscal 2025." }, { id: "F222222", claim: "Acme eCommerce sales increased $8.5 billion or 7.0% in fiscal 2026 and $7.2 billion in 2025." }, { id: "F333333", claim: "Acme membership fees were $4.4 billion in 2026 and $3.8 billion in 2025." }];
 	const absence = 'No full-year eCommerce growth percentage is disclosed by Acme (not found; searched for "eCommerce").', open = (text: string, said = absence) => growthToWorkOut([said], text, facts, quantities).map(({ id }) => id);
