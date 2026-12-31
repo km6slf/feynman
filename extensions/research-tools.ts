@@ -9,6 +9,7 @@ import { installFeynmanHeader } from "./research-tools/header.js";
 import { registerFactLedgerTools } from "./research-tools/fact-ledger.js";
 import { registerCompanyFilingsTool } from "./research-tools/company-filings.js";
 import { registerRemovedSourceNote } from "./research-tools/removed-sources.js";
+import { registerSearchMisses } from "./research-tools/search-misses.js";
 import { registerServerErrorNote } from "./research-tools/server-errors.js";
 import { registerFigureSearchTool } from "./research-tools/figure-search.js";
 import { registerHelpCommand } from "./research-tools/help.js";
@@ -47,6 +48,7 @@ export default function researchTools(pi: ExtensionAPI): void {
 	registerFigureSearchTool(pi);
 	registerCompanyFilingsTool(pi);
 	registerServerErrorNote(pi);
+	registerSearchMisses(pi);
 	registerRemovedSourceNote(pi);
 	registerPlanCheck(pi);
 	registerResearchModels(pi);
