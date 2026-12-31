@@ -480,10 +480,18 @@ export function mixedOnlineShares(sentence: string): string[] {
 /** "11% of net sales, up from 7%" with one fact about digital sales and one about e-commerce: the text does not say that they differ. */
 export function mixedShareFacts(sentence: string, quotes: string[]): string[] {
 	const text = sentence.replace(TAGS, ""), pair = /(\d+(?:\.\d+)?)\s?%\s*(?:→|->|to|and then|versus|vs\.?)\s*(\d+(?:\.\d+)?)\s?% of (?:its |total )*(?:net )?sales/i.exec(text);
-	if (!pair || /\bdigital/i.test(text) && /\be-?commerce/i.test(text)) return [];
+	// "E-commerce/digitally-enabled comparable sales accelerated (15.6% → 20.9%)" joins the two names over one figure of each.
+	const joined = /\b(?:e-?commerce|online)\s?\/\s?digital|\bdigital[\w-]*\s?\/\s?(?:e-?commerce|online)/i.test(text);
+	const growth = pair ? null : /\b(?:e-?commerce|online|digital[\w-]*)\b[^%;]{0,50}\bcomp[^%;]{0,60}?(\d+(?:\.\d+)?)\s?%\s*(?:→|->|to|versus|vs\.?)\s*(\d+(?:\.\d+)?)\s?%/i.exec(text);
+	if (growth && (joined || !(/\bdigital/i.test(text) && /\be-?commerce/i.test(text)))) return twoMeasures(growth, quotes, "growth");
+	if (!pair || !joined && /\bdigital/i.test(text) && /\be-?commerce/i.test(text)) return [];
+	return twoMeasures(pair, quotes, "share");
+}
+
+function twoMeasures(pair: RegExpExecArray, quotes: string[], what: string): string[] {
 	const measure = (figure: string) => quotes.flatMap((quote) => !new RegExp(`(?<![\\d.])${figure.replace(".", "\\.")}\\s?%`).test(quote) ? [] : /\bdigital/i.test(quote) ? ["digital sales"] : /\be-?commerce|\bonline\b/i.test(quote) ? ["e-commerce"] : []);
 	const [first, second] = [measure(pair[1]!), measure(pair[2]!)];
-	return first.length && second.length && !first.some((name) => second.includes(name)) ? [`${pair[1]}% is the share of ${first[0]} and ${pair[2]}% the share of ${second[0]}: two measures with different definitions. Give the same measure for both periods, or name both`] : [];
+	return first.length && second.length && !first.some((name) => second.includes(name)) ? [`${pair[1]}% is the ${what} of ${first[0]} and ${pair[2]}% the ${what} of ${second[0]}: two measures with different definitions. Give the same measure for both periods, or name both`] : [];
 }
 
 /** "Declining comparable sales (+2.9%)": the rate is lower than before, and the sales still grew. */

@@ -11,7 +11,7 @@ import { takeRecommended } from "./recommended.js";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDivisions } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
-import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags } from "./source-text.js";
+import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags, onlyAddress } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { quarterNotSaid } from "./quarter-rates.js";
 import { adjustedAsYear } from "./adjusted-years.js";
@@ -128,7 +128,7 @@ export function filingTitle(text: string): string | undefined {
 
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
 export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string; isStated?: (text: string) => boolean } {
-	const claim = input.claim.trim(), source = input.source.trim();
+	const claim = input.claim.trim(), source = onlyAddress(input.source);
 	let quote = input.quote.trim();
 	if (!claim) return { problem: "The claim is empty." };
 	const length = comparable(quote).value.length;
@@ -681,7 +681,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			let lines = "";
 			for (const input of params.facts) {
 				// One proper title per source is enough; later facts from it reuse the title.
-				const title = input.title ?? [...existing.values()].find((fact) => !isFileName(fact.title) && sourceKey(fact.source) === sourceKey(input.source))?.title;
+				const title = input.title ?? [...existing.values()].find((fact) => !isFileName(fact.title) && sourceKey(fact.source) === sourceKey(onlyAddress(input.source)))?.title;
 				let result = checkFact(texts, title ? { ...input, title } : input);
 				// One figure too many should not cost the finding: the part that the quote states is saved.
 				const part = "problem" in result && result.isStated ? statedPart(input.claim.trim(), result.isStated) : undefined;

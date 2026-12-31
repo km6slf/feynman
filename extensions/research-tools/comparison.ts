@@ -70,6 +70,7 @@ export function compare(given: Measure[], facts: Map<string, Fact>): Comparison 
 			kinds.add(/%/.test(figure));
 			for (const part of parts) inputs.push(`${subject}'s ${lower(name)}: ${part.figure} in ${period} [${part.id}].`);
 		}
+		if (/\s[—–]\s|[(=]/.test(name) && (/\s[—–]\s|=|\bshare of\b|\bcomputed\b/i.test(name) || all.some((subject) => name.toLowerCase().includes(subject.toLowerCase())))) problems.push(`"${name}": give the measure a short name without the company or the calculation, such as "Operating income", and put all subjects that report it into that one measure.`);
 		// "Digitally-enabled / e-commerce sales": 7% in one year and 11% in the next were two measures, and seemed to rise.
 		if (/\s\/\s|\w\/\w{3,}|\bor\b/i.test(name)) problems.push(`"${name}" names two measures. Make a measure of each, with its own figures.`);
 		// A table of total sales also has a row for online sales, so only the name tells what the measure is.
@@ -113,23 +114,27 @@ export function compare(given: Measure[], facts: Map<string, Fact>): Comparison 
 			const grown = subjects.map((subject) => growth(row, subject, period));
 			if (grown.some(Boolean)) table.push(`| ${row.name} growth | ${period} | ${grown.map((item) => item?.shown ?? "–").join(" | ")} |`);
 		}
-		const holders = subjects.filter((subject) => periods.some((period) => row.cells.has(key(subject, period))));
+		const having = subjects.filter((subject) => periods.some((period) => row.cells.has(key(subject, period))));
+		// "Walmart (Sam's Club U.S.)" is a part of "Walmart": beside its company it is shown and not ranked.
+		const holders = having.filter((subject) => !isPart(subject, having));
 		if (holders.length === 1) {
 			const only = holders[0]!, grew = periods.flatMap((period) => { const item = growth(row, only, period); return item ? [`${signed(item.value)} in ${period}`] : []; });
 			text.push(`- Only ${only} has figures for ${lower(row.name)} here, so there is no ranking.${grew.length ? ` The growth was ${list(grew)}.` : ""}`);
 			continue;
 		}
 		const lines = row.note ? [`The figures for ${lower(row.name)} do not measure the same thing (${row.note}), so they are not ranked.`] : [
-			...rank(row.name, row.rate ? "was" : "amounts", periods, subjects, (subject, period) => row.cells.get(key(subject, period))?.number),
-			...rank(row.name, "growth", periods, subjects, (subject, period) => growth(row, subject, period)?.value),
-			...(row.rate ? moved(row.name, periods, subjects, (subject, period) => row.cells.get(key(subject, period))?.number) : []),
+			...rank(row.name, row.rate ? "was" : "amounts", periods, holders, (subject, period) => row.cells.get(key(subject, period))?.number),
+			...rank(row.name, "growth", periods, holders, (subject, period) => growth(row, subject, period)?.value),
+			...(row.rate ? moved(row.name, periods, holders, (subject, period) => row.cells.get(key(subject, period))?.number) : []),
 		];
-		text.push(`- ${lines.length ? lines.join(" ") : `No year has a figure for ${lower(row.name)} for every subject, so there is no ranking.`}`);
+		text.push(`- ${lines.length ? lines.join(" ") : `No year has a figure for ${lower(row.name)} for ${list(holders)} together, so there is no ranking.`}`);
 	}
 	return { subjects, problems, text: [...table, "", "What the table shows:", "", ...text, "", "Fiscal years with the same number can end in different months."].join("\n") };
 }
 
 /** "Walmart e-commerce net sales" in a table with a column for Walmart. */
+const isPart = (subject: string, subjects: string[]) => subjects.some((item) => item !== subject && subject.startsWith(`${item} (`));
+
 function withoutSubject(name: string, subjects: string[]): string {
 	const subject = subjects.find((item) => new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:['’]s)?\\s+\\S`, "i").test(name));
 	const rest = subject ? name.slice(subject.length).replace(/^['’]s/, "").trim() : name;
@@ -227,7 +232,7 @@ export function gaps(measures: Measure[], question: string): string[] {
 	// "Walmart e-commerce net sales" is meant for one subject.
 	const shared = measures.filter(({ name, values }) => !(new Set(values.map(({ subject }) => subject)).size === 1 && withoutSubject(name, subjects) !== name));
 	const uneven = shared.flatMap(({ name, values }) => periods.flatMap((period) => {
-		const has = subjects.filter((subject) => values.some((value) => value.subject === subject && value.period === period)), lacks = subjects.filter((subject) => !has.includes(subject));
+		const has = subjects.filter((subject) => values.some((value) => value.subject === subject && value.period === period)), lacks = subjects.filter((subject) => !has.includes(subject) && !isPart(subject, subjects));
 		return has.length && lacks.length ? [`${name}: ${period} has a figure for ${list(has)} and none for ${list(lacks)}.`] : [];
 	}));
 	return [...missing, ...uneven];

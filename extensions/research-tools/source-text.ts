@@ -30,6 +30,15 @@ export function sourceKey(source: string): string {
 	}
 }
 
+/** "Annual report 2026: https://…" or "page title (https://…)" is the address in it, when there is just one. */
+export function onlyAddress(source: string): string {
+	const value = source.trim(), found = /\s/.test(value) ? [...new Set([...value.matchAll(/https?:\/\/[^\s<>"'\]]+/g)].map(([url]) => {
+		const clean = url.replace(/[.,;:]+$/, "");
+		return clean.endsWith(")") && !clean.includes("(") ? clean.slice(0, -1) : clean;
+	}))] : [];
+	return found.length === 1 ? found[0]! : value;
+}
+
 function decode(text: string): string {
 	try { return decodeURIComponent(text); } catch { return text; }
 }

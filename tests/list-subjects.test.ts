@@ -50,3 +50,11 @@ test("the ledger and the notes are not known to the reader", () => {
 	for (const text of ["Sales rose 6% [research note].", "Online sales [Faaaaaa, auto-saved strategic risk] matter.", "The figure was reported in the research notes but is not in the fact ledger.", "Figures are noted in the research file."]) assert.ok(editingNotes(text).length, text);
 	for (const text of ["Bolt invests in research and files patents.", "The company files its ledger with the court."]) assert.deepEqual(editingNotes(text), [], text);
 });
+
+test("one growth rate of e-commerce and one of digital sales are not a trend", () => {
+	const quotes = ["Total Company 5.9% 7.6% E-commerce 15.6% 16.1%", "Total Company 8.4% 6.6% Digitally-Enabled 20.9% 20.7%"];
+	assert.equal(mixedShareFacts("- Costco e-commerce/digitally-enabled comp sales accelerated (15.6% → 20.9%) [Faaaaaa, Fbbbbbb]", quotes).length, 1);
+	assert.equal(mixedShareFacts("E-commerce comparable sales growth rose from 15.6% to 20.9%.", quotes).length, 1);
+	assert.deepEqual(mixedShareFacts("Total comparable sales growth rose from 5.9% to 8.4%.", quotes), []);
+	assert.deepEqual(mixedShareFacts("Digitally-enabled comparable sales growth was 20.9% vs. 20.7% adjusted.", quotes), []);
+});

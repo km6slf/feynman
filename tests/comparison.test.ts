@@ -8,7 +8,7 @@ import test from "node:test";
 import { asksToCompare, compare, gaps, ownRankings, ownText, placeComparison, registerComparison, workedOut } from "../extensions/research-tools/comparison.js";
 import { checkDraft, type Fact, registerFactLedgerTools } from "../extensions/research-tools/fact-ledger.js";
 import { mixedOnlineShares } from "../extensions/research-tools/meaning.js";
-import { sourceKey } from "../extensions/research-tools/source-text.js";
+import { onlyAddress, sourceKey } from "../extensions/research-tools/source-text.js";
 
 const fact = (id: string, quote: string, source: string, scale?: string): [string, Fact] => [id, { id, claim: quote, quote, source, read_as: "text", context: quote, text_sha256: "", checked_at: "", ...(scale ? { scale } : {}) }];
 const ACME = "https://example.com/acme.htm", BOLT = "https://example.com/bolt.htm";
@@ -108,4 +108,23 @@ test("a result of the comparison may be repeated beside its facts", () => {
 test("a rounded amount is in its fact, a wrong one is not", () => {
 	const exact = new Map([fact("Feeeee1", "Net sales $ 706,413 $ 674,538", BOLT, "m")]), check = (text: string) => checkDraft(text, exact).problems.figuresNotInFact.length;
 	assert.deepEqual([check("Net sales were $706.4B [Feeeee1]."), check("Net sales were $674.5 billion [Feeeee1]."), check("Net sales were $706.5B [Feeeee1]."), check("Net sales were $706.4M [Feeeee1].")], [0, 0, 1, 1]);
+});
+
+test("a part of a company does not stop the ranking of the companies", () => {
+	const part = { subject: "Bolt (Tools)", period: "FY2026", figure: SALES.values.find(({ subject }) => subject === "Bolt")!.figure, fact: SALES.values.find(({ subject }) => subject === "Bolt")!.fact };
+	const plain = compare([SALES], facts), withPart = compare([{ ...SALES, values: [...SALES.values, part] }], facts);
+	const ranking = (text: string) => text.split("What the table shows:")[1];
+	assert.deepEqual(withPart.problems, []);
+	assert.equal(ranking(withPart.text), ranking(plain.text));
+	assert.match(compare([{ ...SALES, name: "Net sales — Acme (release)" }], facts).problems.join(" "), /short name/);
+	assert.match(compare([{ ...SALES, name: "Net sales (share of total revenue gives the margin)" }], facts).problems.join(" "), /short name/);
+	assert.doesNotMatch(compare([{ ...SALES, name: "Net sales (GAAP)" }], facts).problems.join(" "), /short name/);
+});
+
+test("a source written as a title and an address is that address", () => {
+	assert.equal(onlyAddress("Bolt Annual Report: https://www.sec.gov/a/b.htm"), "https://www.sec.gov/a/b.htm");
+	assert.equal(onlyAddress("bolt-2026 (https://www.sec.gov/a/b.htm)"), "https://www.sec.gov/a/b.htm");
+	assert.equal(onlyAddress("https://x.org/a_(b)"), "https://x.org/a_(b)");
+	assert.equal(onlyAddress("https://a.org/1 and https://b.org/2"), "https://a.org/1 and https://b.org/2");
+	assert.equal(onlyAddress("data/my file.csv"), "data/my file.csv");
 });
