@@ -287,7 +287,7 @@ function wrongSizes(sentence: string): string[] {
 /** "Comparable sales are fading (4.8% → 4.3%)": with fuel. Without it they rose from 4.5% to 4.6%, which the report left out. */
 export function fuelLeftOut(sentence: string, facts: Map<string, Cited>): string[] {
 	const text = sentence.replace(TAGS, ""), claim = /\b(?:fad(?:ed|es|ing)|slow(?:ed|s|ing)|decelerat\w+|weaken\w*|cool(?:ed|s|ing)|soften\w*)\b/i.exec(text)?.[0];
-	if (!claim || !/\bcomp(?:s\b|arable)/i.test(text) || /\b(?:fuel|gas(?:oline)?|adjusted)\b/i.test(text)) return [];
+	if (!claim || !/\bcomp(?:s\b|arable)/i.test(text) || /\b(?:fuel|gas(?:oline)?)\b/i.test(text) || (/\badjusted\b/i.test(text) && !/\bthan\b/i.test(text))) return [];
 	const both = [...facts.values()].some((fact) => /\bcomp(?:s\b|arable)/i.test(`${fact.claim} ${fact.quote}`) && /\b(?:fuel|gas(?:oline)?)\b/i.test(`${fact.quote} ${fact.context ?? ""}`));
 	return both ? [`"${claim}" about comparable sales does not say whether fuel is included, and the sources give both. Fuel prices can turn the direction round. Look up the full-year rates without fuel for both years, give them beside the claim, and change it if they do not support it`] : [];
 }
