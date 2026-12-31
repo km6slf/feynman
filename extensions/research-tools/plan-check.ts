@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type CompanyFilings, filingsForQuestion, showFilings } from "./company-filings.js";
+import { asksToCompare, placeComparison, savedComparison } from "./comparison.js";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -118,9 +119,12 @@ export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
 		for (const name of (await readdir(drafts).catch(() => [])).filter((entry) => entry.endsWith("-draft.md"))) {
 			const path = resolve(drafts, name);
 			if (((await stat(path).catch(() => undefined))?.mtimeMs ?? 0) < since - 2000) continue;
-			const text = await readFile(path, "utf8").catch(() => "");
+			let text = await readFile(path, "utf8").catch(() => "");
 			if (seen.get(path) === text) continue;
+			const compared = await savedComparison(path.replace(/-draft\.md$/, "-facts.jsonl"));
+			if (compared && text !== placeComparison(text, compared.text)) await writeFile(path, text = placeComparison(text, compared.text));
 			seen.set(path, text);
+			if (!compared && asksToCompare(question)) notes.push(`[Feynman] The question asks for a comparison, and ${name} has none from code. Run feynman_compare now with each measure for every subject and full year, before you start the verifier. Then take your own rankings of the subjects out of the text.`);
 			const open = unfinished(text);
 			if (open.length) notes.push(`[Feynman] outputs/.drafts/${name} lists things that were not looked up:\n- ${open.map((line) => line.slice(0, 240)).join("\n- ")}\nThe question was: ${question}\nFind each one that the question asks for before you start the verifier: open the filing or paper that covers that period, save the fact, and correct the draft. An annual report also gives the earlier years.`);
 		}

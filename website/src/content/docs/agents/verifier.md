@@ -23,7 +23,7 @@ It does not use words like `verified` or `confirmed` unless the underlying evide
 
 ## Tools
 
-The verifier runs with medium thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, `feynman_figure_search`, `feynman_company_filings`, `feynman_fact_save`, `feynman_fact_check`, and `feynman_citation_check`.
+The verifier runs with medium thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, `feynman_figure_search`, `feynman_company_filings`, `feynman_fact_save`, `feynman_fact_check`, `feynman_compare`, and `feynman_citation_check`.
 
 ## Output
 

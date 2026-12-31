@@ -15,6 +15,7 @@ import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigur
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { quarterNotSaid } from "./quarter-rates.js";
 import { adjustedAsYear } from "./adjusted-years.js";
+import { asksToCompare, ownRankings, ownText, placeComparison, savedComparison } from "./comparison.js";
 import { describeOther, otherCompany } from "./other-company.js";
 import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears, steadierWithoutRates } from "./both-sides.js";
 import { cutOffName, onlineAgainstAll, partAsWhole, sourceOfGrowth } from "./whole-or-part.js";
@@ -697,9 +698,18 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			output: Type.Optional(Type.String({ description: "Finished report to write, such as outputs/<slug>.md. The evidence file is written next to it as <slug>.evidence.md." })),
 		}),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			const markdown = await readFile(at(ctx?.cwd, params.path), "utf8");
+			let markdown = await readFile(at(ctx?.cwd, params.path), "utf8");
 			const { facts, damaged } = parseLedger(await readLedger(at(ctx?.cwd, params.ledger)));
-			const check = checkDraft(markdown, facts);
+			const compared = await savedComparison(at(ctx?.cwd, params.ledger));
+			if (compared && markdown.search(FACT_TAG) >= 0) {
+				const placed = placeComparison(markdown, compared.text);
+				if (placed !== markdown) await writeFile(at(ctx?.cwd, params.path), markdown = placed);
+			}
+			// The section that code wrote was checked when it was written.
+			const own = ownText(markdown), check = checkDraft(own, facts), rankings = compared ? ownRankings(markdown, compared) : [];
+			// Shown twice: a question can compare things that have no figures.
+			const uncompared = !compared && asksToCompare(projectQuestion(ctx?.cwd ?? process.cwd())) && (answeredShown.get("comparison") ?? 0) < 2;
+			if (uncompared) answeredShown.set("comparison", (answeredShown.get("comparison") ?? 0) + 1);
 			const opened = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).map((page) => [`${sourceKey(page.url)} ${page.content.length}`, page])).values()];
 			// Each passage counts three times at most: the words may stand in the report of another company.
 			const answered = statedAfterTerm(check.absences, markdown, opened, quantities).filter(({ passage }) => (answeredShown.get(passage) ?? 0) < 3);
@@ -708,7 +718,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			for (const { id } of growth) answeredShown.set(id, (answeredShown.get(id) ?? 0) + 1);
 			const named = namedAnyway(check.absences, opened).filter(({ passage }) => (answeredShown.get(passage) ?? 0) < 3);
 			for (const { passage } of named) answeredShown.set(passage, (answeredShown.get(passage) ?? 0) + 1);
-			const ok = check.blocking === 0 && !answered.length && !growth.length && !named.length;
+			const ok = check.blocking === 0 && !rankings.length && !uncompared && !answered.length && !growth.length && !named.length;
 			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
 			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
@@ -721,7 +731,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			// Only the verifier starts from the draft.
 			if (working !== at(ctx?.cwd, params.path)) corrects.add(working);
 			if (markdown.search(FACT_TAG) >= 0) withIds.set(at(ctx?.cwd, params.path), markdown);
-			const written: string[] = [], judgments = judgmentsIn(markdown, sentences);
+			const written: string[] = [], judgments = judgmentsIn(own, sentences);
 			if (params.output && at(ctx?.cwd, params.output) === at(ctx?.cwd, params.path)) throw new Error("output must differ from path: the draft with fact IDs is needed for later corrections.");
 			// With a copy as path, the text with fact IDs would still be lost: these two names belong to it.
 			if (params.output && /-(?:draft|cited|revised)\.md$/.test(params.output)) throw new Error(`${params.output} is the name of the text with fact IDs, which later corrections need. Keep that text there, give it as path, and write the numbered version to ${params.output.replace(/-(?:draft|cited|revised)\.md$/, "-rendered.md")}.`);
@@ -775,6 +785,8 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			return reply({
 				ok, ...(!ok && /-draft\.md$/.test(params.path) ? { firstStep: `If you are the verifier: run \`cp -n ${params.path} ${params.path.replace(/-draft\.md$/, "-cited.md")}\` now, before you open any source. Correct that copy after every few claims, and check it instead of the draft.` } : {}), ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source, a few lines at a time. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
+				...(uncompared ? { comparisonMissing: "The question asks for a comparison. Run feynman_compare with each measure for every subject and full year. Code then writes the table and the sentences that say who is higher, and puts them into this text. If the question compares things without figures, run this check again." } : {}),
+				...(rankings.length ? { ownRankings: { action: "These sentences rank the subjects in your own words. Code wrote the comparison in the section \"Comparison by figures\". Describe each subject by itself, or repeat a sentence of that section word for word. For a measure that is missing there, run feynman_compare again with all measures.", sentences: rankings } } : {}),
 				...(growth.length ? { growthToWorkOut: { action: "The text says that a growth rate is not disclosed, but these facts give the amounts of several years. Work out the growth for each year that the question asks for and write the formula, for example (our calculation from [F1a2b3c]: 99.6 ÷ 79.3 − 1). Then say only that the company does not print the percentage itself.", facts: growth.map(({ id, claim }) => `[${id}] ${claim}`) } } : {}),
 				...(named.length ? { namedInSource: { action: "The text says that a company or filing does not name or list something, but the words you searched for stand in these passages about risks. If they belong to that company, save a passage with feynman_fact_save and write what the filing says about the subject and in which connection. That it has no heading of its own is not worth a sentence without that.", passages: named } } : {}),
 				...(answered.length ? { searchFoundIt: { action: "The text says that something is not disclosed or not found, but an opened source states the amount right behind the words you searched for. Save this passage with feynman_fact_save, give the figure for each period in the text, and correct every sentence and conclusion that was built on its absence.", passages: answered } } : {}),

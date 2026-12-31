@@ -98,6 +98,8 @@ Continue independent work after launch, then consume completion results before s
 
 Write the report yourself. Do not delegate synthesis.
 
+When the question compares subjects by figures, run `feynman_compare` first, with each measure that the question asks for, for every subject and full year, and with the year before the first one where a fact states it. Code writes the comparison table and the sentences that rank the subjects, and puts them into the draft. In the rest of the report, describe each subject by itself or repeat such a sentence word for word.
+
 Write findings from the fact ledger `outputs/.drafts/<slug>-facts.jsonl`, and put the fact ID, such as `[F1a2b3c]`, after each claim in the same sentence. Save to `outputs/.drafts/<slug>-draft.md` without a Sources list; it is built from the ledger. After a number you work out, write the formula: "(our calculation from [F1a2b3c]: 11,685 ÷ 10,383 − 1)". Judge a subject with words such as "high" or "strong" only where the figures of both sides support it. Work out ratios that you compare, such as margins, on the same basis for each side.
 
 Include:

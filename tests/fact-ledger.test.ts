@@ -724,6 +724,7 @@ test("a judgment in the summary must be in the review before the report is writt
 	const build = async () => (await tools.get("feynman_fact_check")!.execute("1", { path: "outputs/.drafts/deal-cited.md", ledger: "outputs/.drafts/deal-facts.jsonl", output: "outputs/deal.md" }, undefined, undefined, { cwd })).details;
 	const review = (text: string) => writeFileSync(at(".drafts/deal-verification.md"), text);
 	writeFileSync(at(".plans/deal.md"), "Plan\n\n## The user's question, word for word\n\nCompare fees.");
+	for (let time = 0; time < 2; time++) assert.match(String((await build()).comparisonMissing), /Run feynman_compare/);
 	assert.match(String((await build()).reviewIncomplete), /run the reviewer first/);
 	review("# Review\n\nAll figures are right.");
 	const held = String((await build()).reviewIncomplete);

@@ -16,6 +16,7 @@ import { registerHelpCommand } from "./research-tools/help.js";
 import { registerHuggingFaceTools } from "./research-tools/huggingface.js";
 import { registerLaunchNotice } from "./research-tools/launch-notice.js";
 import { registerModelErrorHint } from "./research-tools/model-error-hint.js";
+import { registerComparison } from "./research-tools/comparison.js";
 import { registerPlanCheck } from "./research-tools/plan-check.js";
 import { registerResearchModels } from "./research-tools/research-models.js";
 import { registerInitCommand, registerOutputsCommand } from "./research-tools/project.js";
@@ -45,6 +46,7 @@ export default function researchTools(pi: ExtensionAPI): void {
 	registerScienceDatabaseTools(pi);
 	registerCitationCheckTool(pi);
 	registerFactLedgerTools(pi);
+	registerComparison(pi);
 	registerFigureSearchTool(pi);
 	registerCompanyFilingsTool(pi);
 	registerServerErrorNote(pi);
