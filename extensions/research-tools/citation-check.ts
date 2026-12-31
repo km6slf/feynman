@@ -13,6 +13,7 @@ const MAX_DOI_LOOKUPS = 30;
 const ARXIV_BATCH = 10;
 const MAX_URL_CHECKS = 40;
 const URL_TIMEOUT_MS = 15_000;
+const REGISTER_PAUSE_MS = 1_500;
 const SOURCES_HEADING = /^#{1,6}\s*(?:\d+\.\s*)?(?:sources|references|bibliography|also mentioned)\b/i;
 const ARXIV_ID = /(?:arxiv\.org\/(?:abs|pdf|html)\/|alphaxiv\.org\/(?:abs|overview)\/|arxiv:\s*|10\.48550\/arxiv\.)(\d{4}\.\d{4,5})/i;
 const DOI = /\b10\.\d{4,9}\/[^\s"'<>[\]{}|,;`]+/;
@@ -178,18 +179,45 @@ async function pageTitle(url: string): Promise<string | undefined> {
 }
 
 /** Dropped sources that exist under the title the draft gave: nobody may remove them as unconfirmed. */
+/** The registered title of a paper whose own page shows an error or a check for robots. Title and first author both have to agree. */
+async function registeredTitle(entry: string, attempts = 2): Promise<string | undefined> {
+	const text = entry.replace(LIST_ITEM, "").replace(/https?:\/\/\S+/g, " "), author = /\p{Lu}[\p{L}'’-]+/u.exec(text)?.[0]?.toLowerCase();
+	const wanted = text.split(/\s[—–-]\s/).map(wordsOf).sort((left, right) => right.length - left.length)[0] ?? [];
+	if (!author || wanted.length < 2) return undefined;
+	try {
+		return await withTimeout(URL_TIMEOUT_MS, async (signal) => {
+			const response = await fetch(`https://api.crossref.org/works?rows=5&select=title,author&query.bibliographic=${encodeURIComponent(text.replace(/\s+/g, " ").trim().slice(0, 300))}`, { signal });
+			if (!response.ok) { await response.body?.cancel(); throw new Error(`HTTP ${response.status}`); }
+			return arrayValue(recordValue(recordValue(await response.json()).message).items).map(recordValue).flatMap((item) => {
+				const title = stringValue(arrayValue(item.title)[0]), known = new Set(words(title ?? ""));
+				const byAuthor = arrayValue(item.author).some((person) => stringValue(recordValue(person).family)?.toLowerCase() === author);
+				return title && byAuthor && wanted.filter((word) => known.has(word)).length >= Math.max(2, wanted.length * 0.7) ? [title] : [];
+			})[0];
+		});
+	} catch {
+		// The register refuses some of several requests at the same moment.
+		if (attempts <= 1) return undefined;
+		await new Promise((done) => setTimeout(done, REGISTER_PAUSE_MS));
+		return registeredTitle(entry, attempts - 1);
+	}
+}
+
 async function realAmongDropped(dropped: SourceEntry[]): Promise<{ entry: string; foundTitle: string }[]> {
 	const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 	const linkOnly = dropped.filter((entry) => !entry.arxivId && !entry.doi && entry.urls.length).slice(0, MAX_URL_CHECKS);
 	const [arxiv, dois, titles] = await Promise.all([
 		lookUpArxiv(unique(dropped.map((entry) => entry.arxivId))), lookUpDois(unique(dropped.map((entry) => entry.doi))),
-		Promise.all(linkOnly.map(async (entry) => [entry, await pageTitle(entry.urls[0]!)] as const)).then((pairs) => new Map(pairs)),
+		Promise.all(linkOnly.map(async (entry) => {
+			const title = await pageTitle(entry.urls[0]!), known = new Set(words(title ?? "")), cited = wordsOf(entry.text);
+			return [entry, title && cited.filter((word) => known.has(word)).length >= Math.max(1, cited.length * 0.3) ? title : await registeredTitle(entry.text)] as const;
+		})).then((pairs) => new Map(pairs)),
 	]);
 	return dropped.flatMap((entry) => {
 		const record = entry.arxivId ? arxiv.get(entry.arxivId) : entry.doi ? dois.get(entry.doi) : undefined, cited = wordsOf(entry.text);
 		const title = record && typeof record === "object" ? (looksLikeAnotherPaper(entry.text, record) ? undefined : record.title) : titles.get(entry);
 		const known = new Set(words(title ?? ""));
-		if (!title || !record && cited.filter((word) => known.has(word)).length < Math.max(1, cited.length * 0.3)) return [];
+		// Titles of linked pages were compared above. A registered title agrees with the entry in more ways than this count.
+		if (!title || !record && !linkOnly.includes(entry) && cited.filter((word) => known.has(word)).length < Math.max(1, cited.length * 0.3)) return [];
 		return [{ entry: entry.text.slice(0, 300), foundTitle: title }];
 	});
 }
@@ -204,15 +232,32 @@ async function similarPaper(entry: string): Promise<string | undefined> {
 	} catch { return undefined; }
 }
 
-/** Sources of an earlier draft that exist and that the current source lists no longer hold. */
+/**
+ * Sources that are still listed, while the text no longer says anything about them. A verifier could not open a study,
+ * deleted its findings in five places and left its entry in the list, where nobody misses them.
+ */
+function silentEntries(baseline: string, current: string): SourceEntry[] {
+	const bodyOf = (markdown: string) => { const list = new Set(splitSources(markdown).sources.map(({ line }) => line)); return markdown.split("\n").filter((_, index) => !list.has(index + 1)).join("\n"); };
+	const before = bodyOf(baseline), now = bodyOf(current), listed = parseSourceEntries(current);
+	return parseSourceEntries(baseline).filter((entry) => {
+		const author = /\p{Lu}[\p{L}'’-]+/u.exec(entry.text.replace(LIST_ITEM, ""))?.[0], same = listed.find((other) => other.urls.some((url) => entry.urls.some((own) => sourceKey(own) === sourceKey(url))) || Boolean(entry.arxivId) && other.arxivId === entry.arxivId);
+		if (!author || !same || !new RegExp(`\\b${author}\\b`, "u").test(before) || new RegExp(`\\b${author}\\b`, "u").test(now)) return false;
+		const number = /^\s*\[?(\d+)/.exec(same.text)?.[1];
+		const cited = number !== undefined && [...now.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\](?!\()/g)].some(([, list]) => list!.split(/\s*,\s*/).some((part) => { const [from, to = from] = part.split(/\s*[–-]\s*/).map(Number); return Number(number) >= from! && Number(number) <= to!; }));
+		return !cited && !entry.urls.some((url) => now.includes(url.replace(/^https?:\/\//, ""))) && !(entry.arxivId && now.includes(entry.arxivId));
+	});
+}
+
+/** Sources of an earlier draft that exist and that the current source lists no longer hold, or that the text no longer mentions. */
 export async function droppedRealSources(baseline: string | undefined, current: string): Promise<{ entry: string; foundTitle: string }[]> {
 	const lost = baseline === undefined ? [] : droppedEntries(baseline, current), entries = parseSourceEntries(current);
-	return lost.length ? (await realAmongDropped(lost)).filter(({ foundTitle }) => {
+	const silent = baseline === undefined ? [] : await realAmongDropped(silentEntries(baseline, current));
+	return [...silent, ...lost.length ? (await realAmongDropped(lost)).filter(({ foundTitle }) => {
 		// Another copy of the same paper is listed: versions often keep the part before the colon and change the rest.
 		if (entries.some(({ text }) => hasFullTitle(text, foundTitle))) return false;
 		const name = foundTitle.split(":")[0]!;
 		return !(foundTitle.includes(":") && words(name).length >= 2 && entries.some(({ text }) => hasFullTitle(text, name)));
-	}) : [];
+	}) : []];
 }
 
 function toRecord(value: unknown): SourceRecord | undefined {
