@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { figurePassages, measuresIn } from "./figure-search.js";
@@ -24,18 +24,24 @@ export function unsavedMeasures(question: string, pages: Page[], isSaved: (sente
 	const found: { source: string; sentence: string; measure: string }[] = [];
 	for (const page of pages.filter(({ content }) => content.length >= LONG)) for (const measure of measuresIn(question)) {
 		const sentences = [...new Set(figurePassages(measure, [page]).passages.slice(0, 12).flatMap((item) => proseOf(item.sentence) ?? []))];
-		for (const sentence of sentences.slice(0, 5)) if (!isSaved(sentence) && !found.some((item) => item.sentence === sentence)) found.push({ source: page.url, sentence, measure });
+		for (const sentence of sentences.filter((text) => !isSaved(text) && !found.some((item) => item.sentence === text)).slice(0, 4)) found.push({ source: page.url, sentence, measure });
 	}
 	return found.slice(0, 16);
 }
 
-/** The ledger that belongs to the research notes which a command names, such as x-facts.jsonl for x-research-web.md. */
-export function ledgerOfNotes(cwd: string, command: string): string | undefined {
-	const drafts = resolve(cwd, "outputs", ".drafts");
-	try {
-		const names = readdirSync(drafts), notes = names.find((name) => /-research-[\w-]+\.md$/.test(name) && command.includes(name));
-		return notes && resolve(drafts, `${notes.replace(/-research-[\w-]+\.md$/, "")}-facts.jsonl`);
-	} catch {
-		return undefined;
-	}
+/** The research notes that a command names, with the ledger that belongs to them: x-facts.jsonl for x-research-web.md. */
+export function notesIn(cwd: string, command: string): { notes: string; ledger: string } | undefined {
+	const drafts = resolve(cwd, "outputs", ".drafts"), name = namesIn(drafts).find((file) => /-research-[\w-]+\.md$/.test(file) && command.includes(file));
+	return name ? { notes: resolve(drafts, name), ledger: resolve(drafts, `${name.replace(/-research-[\w-]+\.md$/, "")}-facts.jsonl`) } : undefined;
+}
+
+/** The ledger of the project whose research briefs, such as x-T1.md, are the newest. */
+export function ledgerOfBriefs(cwd: string): string | undefined {
+	const plans = resolve(cwd, "outputs", ".plans");
+	const newest = namesIn(plans).filter((name) => /-T\d+\.md$/.test(name)).map((name) => ({ name, at: statSync(resolve(plans, name)).mtimeMs })).sort((left, right) => right.at - left.at)[0];
+	return newest && resolve(cwd, "outputs", ".drafts", `${newest.name.replace(/-T\d+\.md$/, "")}-facts.jsonl`);
+}
+
+function namesIn(dir: string): string[] {
+	try { return readdirSync(dir); } catch { return []; }
 }

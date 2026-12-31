@@ -12,7 +12,7 @@ import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigur
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
-import { ledgerOfNotes, unsavedMeasures } from "./unsaved-measures.js";
+import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { statedPart } from "./stated-part.js";
@@ -102,6 +102,14 @@ function namesDocument(title: string, text: string): boolean {
 	return parts.length > 2 && parts.filter((word) => start.includes(word)).length >= 0.8 * parts.length;
 }
 
+/** The title of a filing whose page is named after its file, such as wmt-20260131, from its cover: company, form and period. */
+export function filingTitle(text: string): string | undefined {
+	const cover = withoutTags(text.slice(0, 60_000)).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").slice(0, 25_000);
+	const name = /file number:?\s*[\d-]+\s*\.?[\s_\\*]*(?:!\[[^\]]*\]\([^)]*\)\s*)?([\p{L}\d][^()_\\]{1,80}?)[\s_\\*]*\(Exact name of registrant/iu.exec(cover)?.[1];
+	const report = /\b(annual|quarterly) report pursuant to[^☐]{0,140}?\bfor the (fiscal year|quarterly period) ended (\p{Lu}\p{Ll}+ \d{1,2}) ?, (20\d\d)/iu.exec(cover);
+	return name && report ? `${name.trim()} ${report[1]!.toLowerCase() === "annual" ? "Annual" : "Quarterly"} Report for the ${report[2]!.toLowerCase()} ended ${report[3]}, ${report[4]}` : undefined;
+}
+
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
 export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string; isStated?: (text: string) => boolean } {
 	const claim = input.claim.trim(), source = input.source.trim();
@@ -153,9 +161,10 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	// A file in a cloned repository is cited by its public address, whichever path the agent gave.
 	const cited = sourceKey(source).startsWith("file:") ? entry.source : source;
 	const official = opened.find((text) => text.titleIsOfficial) ?? opened.find((text) => text.title);
-	if (official?.title && isFileName(official.title) && entry.readAs === "page" && !input.title?.trim()) return { problem: `This page calls itself "${official.title}", which tells a reader nothing. Save the fact again with title: the title as printed in the document, such as the company and the name of the report.` };
+	const cover = isFileName(official?.title) ? opened.map((item) => filingTitle(item.text)).find(Boolean) : undefined, given = input.title?.trim() || cover;
+	if (official?.title && isFileName(official.title) && entry.readAs === "page" && !given) return { problem: `This page calls itself "${official.title}", which tells a reader nothing. Save the fact again with title: the title as printed in the document, such as the company and the name of the report.` };
 	// The agent's title counts only when the source itself contains it.
-	const title = isFileName(official?.title) && input.title && opened.some((text) => findQuote(text.text, input.title!) || namesDocument(input.title!, text.text)) ? input.title.trim() : official?.title;
+	const title = cover ?? (isFileName(official?.title) && given && opened.some((text) => findQuote(text.text, given) || namesDocument(given, text.text)) ? given : official?.title);
 	const published = official?.published ?? (input.published && (opened.some((text) => statesDate(text.text, input.published!)) || sourceKey(source).startsWith(`arxiv:${input.published.slice(2, 4)}`)) ? input.published : undefined);
 	const kind = sourceKind(cited, input.kind);
 	const fact: Fact = {
@@ -521,23 +530,37 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		if (!moved.length) return { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] };
 		return { content: [...event.content, ...notes.map((text) => ({ type: "text" as const, text })), { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
 	});
-	// Figures that were on the screen but not saved when a summary came are saved here, word for word, once the notes are written.
-	const offered = new Set<string>();
-	pi.on("tool_result", async (event, ctx) => {
-		if (!/^(?:bash|write|edit)$/.test(event.toolName) || event.isError) return undefined;
-		const ledger = ledgerOfNotes(ctx.cwd, JSON.stringify(event.input ?? "")), question = ledger && projectQuestion(ctx.cwd);
-		if (!ledger || !question) return undefined;
-		const pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !offered.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
-		if (!pages.length) return undefined;
-		for (const { url } of pages) offered.add(url);
+	// An agent reads on and loses the figures it saw when its session is summarized. Code saves them word for word: after some lookups without a save, and once the notes are written.
+	const looked = new Set<string>(), kept = new Map<string, Fact>();
+	let sinceSave = 0;
+	const keepFigures = async (cwd: string, ledger: string): Promise<Fact[]> => {
+		const question = projectQuestion(cwd), pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !looked.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
+		if (!question || !pages.length) return [];
+		for (const { url } of pages) looked.add(url);
 		const facts = parseLedger(await readLedger(ledger)).facts, added: Fact[] = [];
 		for (const { source, sentence } of unsavedMeasures(question, pages, (text) => hasFigures(facts, text))) {
 			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
 			if ("fact" in result && !facts.has(result.fact.id)) added.push(result.fact);
 		}
-		if (!added.length) return undefined;
-		await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join(""));
-		return { content: [...event.content, { type: "text" as const, text: `[Feynman] The documents you opened also state these figures for the user's question, and no saved fact had them. They are now in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${added.map((fact) => `- [${fact.id}] ${fact.claim} (${fact.title ?? fact.source})`).join("\n")}` }] };
+		if (added.length) { await mkdir(dirname(ledger), { recursive: true }); await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join("")); }
+		for (const fact of added) kept.set(fact.id, fact);
+		return added;
+	};
+	const list = (facts: Fact[]) => facts.map((fact) => `- [${fact.id}] ${fact.claim} (${fact.title ?? fact.source})`).join("\n");
+	pi.on("tool_result", async (event, ctx) => {
+		const say = (text: string) => ({ content: [...event.content, { type: "text" as const, text: `[Feynman] ${text}` }] });
+		if (event.toolName === "feynman_fact_save") { sinceSave = 0; return undefined; }
+		if (isLookup(event.toolName)) {
+			const ledger = ++sinceSave % LOOKUPS ? undefined : ledgerOfBriefs(ctx.cwd);
+			const added = ledger ? await keepFigures(ctx.cwd, ledger).catch(() => []) : [];
+			return added.length ? say(`After ${sinceSave} lookups without a saved fact, these sentences from the documents you opened were put in the ledger, so that they are not lost when this session is summarized. Cite them by their IDs, and save your other findings with feynman_fact_save now:\n${list(added)}`) : undefined;
+		}
+		const found = /^(?:bash|write|edit)$/.test(event.toolName) && !event.isError ? notesIn(ctx.cwd, JSON.stringify(event.input ?? "")) : undefined;
+		if (!found) return undefined;
+		await keepFigures(ctx.cwd, found.ledger).catch(() => []);
+		const notes = await readFile(found.notes, "utf8").catch(() => ""), left = [...kept.values()].filter(({ id }) => !notes.includes(id));
+		kept.clear();
+		return left.length ? say(`The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`) : undefined;
 	});
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
