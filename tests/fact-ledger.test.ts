@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensi
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, mixedAmounts, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -387,6 +387,9 @@ test("a quote that starts in the middle of a passage shows what it is about", ()
 	assert.match(subjectBefore("Additionally, growth was partially offset by lower fuel sales.", before)!, /Bolt Club segment/);
 	assert.match(subjectBefore("Additionally, growth fell.", "It was driven by transactions and units.", " Bolt Club eCommerce rose.")!, /Bolt Club/);
 	assert.equal(subjectBefore("It is difficult to predict demand.", before), undefined);
+	const page = "Global online sales grew 16% this quarter. Bolt Club U.S. Strong growth in membership income, up 13%", joined = "Global online sales grew 16% … Strong growth in membership income, up 13%";
+	assert.deepEqual(subjectLeftOut("Bolt Club membership income rose 13%.", joined, page), ["Bolt Club"]);
+	assert.deepEqual([subjectLeftOut("Bolt Club membership income rose 13%.", "Bolt Club U.S. … Strong growth in membership income, up 13%", page), subjectLeftOut("Bolt Club income rose 13%.", "Strong growth in membership income, up 13%", page), subjectLeftOut("Acme Corp income rose 13%.", joined, page)], [[], [], []]);
 	assert.deepEqual([subjectBefore("Net sales rose 5%.", before), subjectBefore("The company grew 5%.", before), subjectBefore("This rose 5%.", "")], [undefined, undefined, undefined]);
 });
 

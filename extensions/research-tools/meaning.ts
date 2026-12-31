@@ -143,6 +143,18 @@ export function omittedFigures(sentence: string): string[] {
 		? ["figures are left out because they were not checked. Put them back: open a source that states them and save the fact, or keep them with (not checked against the full text)"] : [];
 }
 
+/**
+ * "Global sales grew 16% … membership income, up 13%", saved as income of one segment: the words left out held the heading
+ * that says whose figure it is. A later reader of the quote takes it for the whole company.
+ */
+export function subjectLeftOut(claim: string, quote: string, page: string, title = ""): string[] {
+	if (!/\w.{12,}(?:\.\.\.|…).{12,}\w/s.test(quote)) return [];
+	const known = plain(`${quote} ${title}`), text = plain(page);
+	// "Epoch" stands for "Epoch AI".
+	const named = (name: string) => known.includes(name) || (name.split(" ")[0]!.length > 3 && new RegExp(`\\b${name.split(" ")[0]!.replace(/[^\w']/g, "\\$&")}(?![\\w'])`).test(known));
+	return [...new Set(subjectsIn(claim))].filter((name) => !named(plain(name)) && text.includes(plain(name)));
+}
+
 /** "Additionally, growth was partially offset by lower fuel sales" does not say whose growth: that is a segment, named only before the quote. */
 export function subjectBefore(quote: string, before: string, after = ""): string | undefined {
 	if (/^\W*(?:IT|It is (?:difficult|possible|likely|unclear))\s/.test(quote) || !/^\W*(?:additionally|in addition|furthermore|moreover|also|however|(?:this|these|those|they|it|its|their)\s|such\s|the (?:increase|decrease|decline|growth|change)s?\s)/i.test(quote)) return undefined;
