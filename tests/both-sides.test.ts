@@ -8,6 +8,7 @@ test("a comparison of shares or rates gives the figure of both sides", () => {
 	assert.equal(comparedWithoutBoth("- Bolt grows faster (net sales +10.1% vs +4.7%) and has a larger digitally-enabled share (11% vs segment-level amounts that are a much smaller share of a far larger business).").length, 1);
 	assert.deepEqual(comparedWithoutBoth("Nut has a larger online share (21.3%) than Bolt (11%)."), []);
 	assert.deepEqual(comparedWithoutBoth("Fees ($4.4B) are a smaller share of revenue than Bolt's (2.0% vs 0.62%)."), []);
+	assert.deepEqual(comparedWithoutBoth("Fees ($4.4B) are a much smaller share of revenue than Bolt's (our calculation: 5,907 ÷ 297,247 ≈ 2.0%; our calculation: 4,400 ÷ 706,413 ≈ 0.62%)."), []);
 	assert.deepEqual(comparedWithoutBoth("Nut may face slower growth than its rivals."), []);
 	assert.deepEqual(comparedWithoutBoth("Net sales are larger than Bolt's ($706B vs $297B)."), []);
 });

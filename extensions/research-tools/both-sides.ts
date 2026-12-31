@@ -8,7 +8,8 @@ const MAY = /\b(?:may|might|could|would|can|if|whether|not claimed|no)\b/i;
 export function comparedWithoutBoth(sentence: string): string[] {
 	const text = sentence.replace(/\[[^\]]*\]/g, " ").replace(/\*+/g, "");
 	if (/^\s*\|/.test(text)) return [];
-	return text.split(/;\s/).flatMap((part) => {
+	// A semicolon inside brackets, as in "(5.9 ÷ 297 = 2.0%; 4.4 ÷ 706 = 0.6%)", does not end the comparison.
+	return text.split(/;\s(?![^()]*\))/).flatMap((part) => {
 		const rank = RANK.exec(part);
 		// Only a comparison with somebody counts: "a higher growth rate" of one side alone may be meant over time.
 		if (!rank || !/\b(?:than|vs\.?|versus|against|compared (?:with|to))\b/i.test(part.slice(rank.index)) || MAY.test(part.slice(0, rank.index).split(/[,:(]/).at(-1)!)) return [];
