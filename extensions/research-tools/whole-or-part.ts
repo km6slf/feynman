@@ -34,3 +34,17 @@ export function sourceOfGrowth(sentence: string): string[] {
 		return claim && !/\d\s?%/.test(part) ? [`"${claim.trim()}" says where growth comes from without a figure. Compare the growth of every region, segment and channel in the facts, put the rates beside the claim, and remove it if several parts grew alike`] : [];
 	});
 }
+
+const DIGITAL = /\b(?:digital(?:ly)?|e-?commerce|online)\b/i;
+
+/** "Stronger digital sales growth (+21%) than Nut's comparable-sales growth (+4.3%)": the online part of one company against all sales of the other. */
+export function onlineAgainstAll(sentence: string): string[] {
+	let text = sentence.replace(/\[[^\]]*\]/g, " ");
+	for (let before = ""; before !== text;) [before, text] = [text, text.replace(/\([^()]*\)/g, " ")];
+	const match = /\b(?:stronger|faster|higher|greater|larger|bigger|slower|weaker|lower|smaller)\s+([^,;.]{0,70}?)\bthan\s+([^,;.]{0,90})/gi;
+	return [...text.matchAll(match)].flatMap(([, own, other]) => {
+		const sales = /\b(?:sales|comps?|revenues?)\b/i;
+		return sales.test(own!) && sales.test(other!) && DIGITAL.test(own!) !== DIGITAL.test(other!)
+			? [`this compares online sales of one side with all sales of the other ("${own!.trim().replace(/\s+/g, " ")}" than "${other!.trim().replace(/\s+/g, " ")}"). Compare online with online and total with total, with the rate of each side, and turn the claim round or remove it if they do not support it`] : [];
+	});
+}
