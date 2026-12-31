@@ -25,3 +25,11 @@ test("the check of a draft lists a wrong total among the wrong calculations", ()
 	const { problems } = checkDraft(table("| Total | $120.1B | $120.9B |"), new Map());
 	assert.ok(problems.wrongCalculations.some(({ calculations }) => calculations?.some(({ figure }) => figure === "$120.1B")));
 });
+
+test("what neither company is said to name needs a search", () => {
+	const claims = (text: string) => checkDraft(`${text}\n`, new Map()).problems.claimsOfAbsence.length;
+	assert.equal(claims("Neither company names AI as a standalone risk in Item 1A."), 1);
+	assert.equal(claims("The margin is our own figure: neither release nor 10-K reports an operating-margin percentage."), 1);
+	assert.equal(claims("Neither company is a guaranteed outperformer."), 0);
+	assert.equal(claims("Neither company's sales fell."), 0);
+});
