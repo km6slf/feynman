@@ -11,4 +11,6 @@ test("the adjusted column is not the year before", () => {
 	assert.deepEqual(adjustedAsYear("FY2026: 20.9% reported / 20.7% adjusted; FY2025 15.6%", columns), []);
 	assert.deepEqual(adjustedAsYear("Total 19.5% reported / 19.8% adjusted in FY2027 [Fbbbbbb] (20.9% / 20.7% in FY2026 [Faaaaaa]).", columns), []);
 	assert.deepEqual(adjustedAsYear("FY2026 20.9%, FY2026 adjusted 20.7%", columns), []);
+	assert.equal(adjustedAsYear("Total Company 20.9% (vs 20.7% prior year)", columns).length, 1);
+	assert.deepEqual(adjustedAsYear("Total Company 20.9% (vs 20.7% adjusted); 15.6% in the prior year", columns), []);
 });

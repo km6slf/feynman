@@ -24,7 +24,9 @@ export function adjustedAsYear(text: string, columns: Column[]): string[] {
 		const own = columns[index - 1];
 		if (!own || /\badjusted\b/i.test(own.heading) || bare(own.heading) !== bare(column.heading) || plain(own.figure) === plain(column.figure)) return [];
 		const [reported, adjusted] = [plain(own.figure), plain(column.figure)], years = [yearOf(words, reported), yearOf(words, adjusted)];
-		return years[0] && years[1] && years[0] !== years[1]
+		// "8.4% (vs 6.6% prior year)" gives the adjusted figure to the year before without its number.
+		const before = new RegExp(`(?<![\\d.])${reported.replace(".", "\\.")}\\s?%[^%]{0,40}?\\b(?:vs\\.?|versus|against|compared (?:to|with)|from|up from|down from)\\s+[+]?${adjusted.replace(".", "\\.")}\\s?%\\s*(?:in |for )?(?:the )?(?:prior|previous|last|a|one|preceding)[- ]year`, "i").test(words);
+		return before || years[0] && years[1] && years[0] !== years[1]
 			? [`${reported}% and ${adjusted}% are given to different years, but the table has them for the same period: "${own.heading}" and "${column.heading}". ${adjusted}% is the adjusted figure of that period. Look up the other year in its own release`] : [];
 	});
 }
