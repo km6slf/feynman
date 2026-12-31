@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensi
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, mixedAmounts, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, mixedAmounts, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, statedAfterTerm, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -862,6 +862,8 @@ test("a review may not answer a question about full years with one quarter", () 
 });
 
 test("level growth is not flat sales", () => {
+	assert.deepEqual(["Adjusted basis was essentially flat ($29.504B → $31.096B; +5.4%).", "Operating income was nearly flat (+1.6%).", "The margin was flat (4.33% → 4.36%).", "Fees were stable (−7.2%)."].map((text) => flatWithGrowth(text).length), [1, 0, 0, 1]);
+	assert.deepEqual(["Bolt leads: net income +13.9% (our calculation: 9,226 ÷ 8,099 − 1) vs essentially flat operating income (+1.6%).", "Net income rose 13.9% vs 10.5%.", "Operating income rose 1.6% and net income 10.5%."].map((text) => differentProfits(text).length), [1, 0, 0]);
 	assert.deepEqual(["Full-year growth is not disclosed (searched for \"online\"; annual report not opened).", "Fees are not found; the 10-K was not read.", "The 10-K was not read.", "Not disclosed; the annual report was not opened (https://example.org/r.pdf: 403).", "The annual report has not changed."].map((text) => reportNotOpened(text).length), [1, 1, 0, 0, 0]);
 	assert.deepEqual(["The share for 2025 is not disclosed in the parts read.", "It is not disclosed in the FY2025 10-K (searched for \"digital\").", "The share rose in parts of Asia."].map((text) => onlyPartsRead(text).length), [1, 0, 0]);
 	assert.deepEqual(["Both disclose tariff risks; Bolt additionally concentrates in Ohio, while Acme discloses tariff and cyber risks.", "Both disclose tariff risks; Bolt also relies on Ohio."].map(isExclusive), [true, false]);

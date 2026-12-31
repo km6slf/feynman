@@ -392,6 +392,20 @@ export function reportNotOpened(sentence: string): string[] {
 	return words && /\bnot (?:separately |yet )?(?:disclosed|found|available|stated|given|reported)\b|\bonly\b/i.test(sentence) && !/https?:|\b(?:HTTP )?(?:403|404)\b|\bpaywall/i.test(sentence) ? [`"${words}" says that nobody looked where the figure usually stands. Find that report with web_search, open it, and search it for what the text calls missing. Save the figure and state it. Only if the report cannot be opened, give its address and the error in the text`] : [];
 }
 
+/** "Essentially flat ($29.5B → $31.1B; +5.4%)": the growth in the same brackets says otherwise. */
+export function flatWithGrowth(sentence: string): string[] {
+	const match = /\b(?:flat|unchanged|stable|level)\b(?!\s+(?:growth|rate|margin))[^.;()]{0,40}\([^()%]{0,60}?([+−-]\s?\d+(?:\.\d+)?)\s?%(?!\s?(?:→|to\b))/i.exec(sentence.replace(TAGS, "").replace(/\*+/g, ""));
+	return match && Math.abs(Number(match[1]!.replace("−", "-").replace(/\s/g, ""))) >= 3 ? [`"flat" stands beside ${match[1]}%, which is a clear change. Say which figure is flat (such as the margin, with its value for each year), and which one changed`] : [];
+}
+
+/** "Net income +13.9% against operating income +1.6%": two measures, one for each company. */
+export function differentProfits(sentence: string): string[] {
+	const text = sentence.replace(TAGS, "").replace(/\*+/g, "").replace(/\((?:our calculation|calculated)[^()]*\)/gi, "");
+	// A point inside a number does not end the clause.
+	const side = (name: string) => `\\b(?:${name})\\b(?:[^.;]|\\.\\d){0,60}`, net = "net income|net profit", operating = "operating income|operating profit", against = "\\b(?:vs\\.?|versus|against|compared with)\\s(?:[^.;,\\d]){0,40}";
+	return new RegExp(`${side(net)}${against}(?:${operating})\\b|${side(operating)}${against}(?:${net})\\b`, "i").test(text) ? ["this sets net income against operating income. Compare the same measure for both sides: operating income with operating income, or net income with net income"] : [];
+}
+
 /** "14-week basis: +4.5% (FY2025), +4.6% (FY2026)": 13 or 14 weeks are a quarter, and the figures are for whole years. */
 export function quarterLabelOnYears(sentence: string): string[] {
 	const weeks = /\b1[34][- ]weeks?\b/i.exec(sentence.replace(TAGS, ""))?.[0];
