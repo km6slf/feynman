@@ -873,6 +873,9 @@ test("a ranking of risks needs a fact that says it, or a label as the writer's j
 test("a note to the editor may not stand in the report", () => {
 	assert.equal(editingNotes('Ord (writing, tobyord.com; add date 25 June 2025, label "Jan 2025" unverified) argues this.').length, 1);
 	assert.equal(editingNotes("The date is TBD.").length, 1);
+	assert.equal(editingNotes("Slug: `ttc` · Status: synthesized draft (citations pending verifier)").length, 1);
+	assert.equal(editingNotes("*Draft — facts carry IDs; to be cited by the verifier.*").length, 1);
+	assert.equal(editingNotes("The merger is pending; the draft rule was published.").length, 0);
 	assert.equal(editingNotes("Agents that search, add citations, and change the source code help.").length, 0);
 	assert.equal(editingNotes("Verifiers add latency; the date of release is unverified.").length, 0);
 });

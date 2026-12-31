@@ -341,7 +341,7 @@ export function weakReasons(sentence: string): string[] {
 	});
 }
 
-const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b/gi;
+const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
 
 /** "Ord (tobyord.com; add date 25 June 2025)": an instruction from the review was pasted into the report in place of being done. */
 export const editingNotes = (sentence: string): string[] =>
