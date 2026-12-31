@@ -137,6 +137,17 @@ export function leadWithoutRates(sentence: string): string[] {
 	});
 }
 
+/** "Bolt's faster sales and membership-fee growth vs Nut": fees had grown faster at Nut. Every measure needs a rate for each side. */
+export function fasterWithoutRates(sentence: string): string[] {
+	if (/^\s*\|/.test(sentence)) return [];
+	const text = sentence.replace(TAGS, "").replace(/\bU\.S\./g, "US");
+	return [...text.matchAll(/\b(?:faster|stronger|higher|quicker|slower|weaker|lower) (?!than\b)((?:[\w'’-]+,? ){0,7}?)growth(?: rates?)? (?:vs\.?|versus|than|compared (?:with|to)|relative to)\s/gi)].flatMap((match) => {
+		const clause = text.slice(Math.max(0, ...[";", ". "].map((mark) => text.lastIndexOf(mark, match.index) + 1)), match.index) + text.slice(match.index).split(/;(?![^(]*\))|\.\s|,\s(?:and|but|while|although|whereas)\s/)[0]!;
+		const needed = /\b(?:and|as well as)\b|,/.test(match[1]!) ? 4 : 2;
+		return (clause.match(/\d\s?%/g)?.length ?? 0) >= needed ? [] : [`"${match[0].trim()}" is stated without the growth rate of both sides${needed > 2 ? " for each measure" : ""}. Look up each rate, also the one that seems obvious, put them beside the claim with their fact IDs, and leave out every measure in which the other side grew faster`];
+	});
+}
+
 /** "More than doubled (8.4% vs 4.3%)" is 1.95 times. The end of a range that suits the claim best counts. */
 export function wrongMultiples(sentence: string): string[] {
 	const text = sentence.replace(TAGS, "").replace(/\*+/g, "");
@@ -232,9 +243,11 @@ export function salesOrRevenue(sentence: string, facts: Map<string, Cited & { cl
 	const text = sentence.replace(TAGS, " ");
 	if (/^\s*\|/.test(sentence) || !/\bnet[- ]sales\b/i.test(text) || /\brevenues?\b/i.test(text)) return [];
 	const cited = [...sentence.matchAll(/F[0-9a-f]{6}(?!\w)/g)].flatMap(([id]) => facts.get(id) ?? []), rates = (value: string) => [...value.matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s?%/g)].map((match) => match[1]!);
+	// "Revenue up 4.1% • Global eCommerce sales grew 16%": the rate belongs to its own bullet point.
+	const revenueParts = (quote: string) => quote.split(/\s•\s|;\s|…/).filter((part) => !/\be-?commerce\b/i.test(part)).join(" ; ");
 	const isSales = (fact: Cited & { claim: string }) => /\bnet[- ]sales\b/i.test(`${fact.claim} ${fact.quote}`);
 	return [...new Set(cited.filter((fact) => !isSales(fact) && /\brevenues?\b/i.test(fact.quote) && !/\b(?:fee|membership|advertising|other) revenues?\b/i.test(fact.quote)).flatMap((fact) => rates(text)
-		.filter((rate) => rates(fact.quote).includes(rate) && !cited.some((other) => isSales(other) && rates(`${other.claim} ${other.quote}`).includes(rate)))
+		.filter((rate) => rates(revenueParts(fact.quote)).includes(rate) && !cited.some((other) => isSales(other) && rates(`${other.claim} ${other.quote}`).includes(rate)))
 		.map((rate) => `${rate}% is the growth of revenue in the cited quote, not of net sales. Use the figure for net sales, or call it revenue`)))];
 }
 
