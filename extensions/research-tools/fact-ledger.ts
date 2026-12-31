@@ -8,7 +8,7 @@ import { Type } from "typebox";
 import { formatText } from "./science-database-utils.js";
 import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDivisions } from "./calculations.js";
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
-import { comparable, findQuote, findRows, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceTexts, withoutTags } from "./source-text.js";
+import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
@@ -111,11 +111,11 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const opened = texts.get(source);
 	const elsewhere = () => texts.containing(quote).filter((entry) => sourceKey(entry.source) !== sourceKey(source)).map((entry) => entry.title ? `${entry.title} (${entry.source})` : entry.source);
 	const hits = opened.flatMap((entry) => { const at = findQuote(entry.text, quote); return at ? [{ entry, at }] : []; });
-	let hit = hits.find(({ entry }) => entry.readAs !== "index record") ?? hits[0];
+	let hit: { entry: SourceText; at: { start: number; end: number } } | undefined = hits.find(({ entry }) => entry.readAs !== "index record") ?? hits[0];
 	if (!hit) {
 		// The ledger keeps the complete row, so that the columns left out are there to read.
-		const row = opened.flatMap((entry) => { const at = findRows(entry.text, quote); return at && at.end - at.start <= MAX_QUOTE * 20 ? [{ entry, at }] : []; })[0];
-		const whole = row && withoutTags(row.entry.text.slice(row.at.start, row.at.end)).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
+		const row = opened.flatMap((entry) => { const at = findJoinedRows(entry.text, quote); return at && (at.rows.length > 1 || at.end - at.start <= MAX_QUOTE * 20) ? [{ entry, at }] : []; })[0];
+		const whole = row?.at.rows.join(" … ");
 		if (row && whole!.length <= MAX_QUOTE) { hit = row; quote = whole!; }
 	}
 	if (!hit) {

@@ -103,7 +103,10 @@ export function findQuote(text: string, quote: string): { start: number; end: nu
 }
 
 const TOKEN = /\p{L}+|\d+(?:,\d{3})*(?:\.\d+)?/gu;
+const ELLIPSIS = /\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/;
 const isNumber = (token: string) => /^\d/.test(token);
+/** A cell of a table: a figure, or a mark that there is none, such as "NP" for "not provided". */
+const isCell = (token: string) => isNumber(token) || /^(?:np|nm|nr|na)$/.test(token);
 
 /**
  * The table rows that a quote copies with some columns left out, such as "Net sales 706,413 674,538" from a row that
@@ -121,12 +124,40 @@ export function findRows(text: string, quote: string): { start: number; end: num
 			const here = tokens[at + 1]!;
 			if (here.token === wanted[next]!.token) { at += 1; next += 1; skipped = 0; }
 			// A row of up to a dozen columns; the label before the first figure must be complete.
-			else if (isNumber(here.token) && (isNumber(wanted[next]!.token) || isNumber(wanted[next - 1]!.token)) && skipped < 12) { at += 1; skipped += 1; }
+			else if (isCell(here.token) && (isCell(wanted[next]!.token) || isCell(wanted[next - 1]!.token)) && skipped < 12) { at += 1; skipped += 1; }
 			else break;
 		}
 		if (next === wanted.length) return { start: tokens[first]!.start, end: tokens[at]!.end + (/^\s?%/.exec(text.slice(tokens[at]!.end, tokens[at]!.end + 2))?.[0].length ?? 0) };
 	}
 	return undefined;
+}
+
+/** Rows as in findRows, joined with "…" in the order of the page. `rows` gives each complete row as the source has it. */
+export function findJoinedRows(text: string, quote: string): { start: number; end: number; rows: string[] } | undefined {
+	const parts = quote.split(ELLIPSIS).map((part) => part.trim()).filter(Boolean);
+	return rowsInOrder(text, parts) ?? rowsInOrder(text, parts.flatMap(tableRows));
+}
+
+/** The rows of a table that were copied without a mark between them; a sentence stays as it is. The heading of the columns is left out: the page gives it. */
+function tableRows(part: string): string[] {
+	const rows = part.replace(/^\d\d Weeks Ended(?: \d{1,2}\/\d{1,2}\/\d{4})+\s+/i, "").split(/(?<=(?:\d|%\)?|\bNP))\s+(?=\p{Lu}(?!P\b))/u);
+	return rows.every((row) => /^\p{Lu}/u.test(row) && (row.replace(/^[^\d$]*/, "").match(/\d[\d,.]*/g) ?? []).length > 1 && !/\d[\d,.%)]*\s+\p{Ll}/u.test(row)) ? rows : [part];
+}
+
+function rowsInOrder(text: string, parts: string[]): { start: number; end: number; rows: string[] } | undefined {
+	const rows: string[] = [];
+	if (parts.length > 12) return undefined;
+	let from = 0, start = -1;
+	for (const part of parts) {
+		// A short part, such as "Net sales", could be found anywhere.
+		if (parts.length > 1 && comparable(part).value.length < 12) return undefined;
+		const rest = text.slice(from), at = findQuote(rest, part) ?? findRows(rest, part);
+		if (!at) return undefined;
+		rows.push(withoutTags(rest.slice(at.start, at.end)).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim());
+		if (start < 0) start = from + at.start;
+		from += at.end;
+	}
+	return rows.length ? { start, end: from, rows } : undefined;
 }
 
 /** The passage that holds most of the figures a quote lacks, at least half of them. */
@@ -171,7 +202,7 @@ function passageWithSameBeginning(text: string, quote: string, length: number): 
 }
 
 function findParts(text: string, quote: string, read: typeof comparable): { start: number; end: number } | undefined {
-	const parts = quote.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3,}|…)\s*/).map((part) => read(part).value).filter(Boolean);
+	const parts = quote.split(ELLIPSIS).map((part) => read(part).value).filter(Boolean);
 	if (!parts.length || (parts.length > 1 && parts.some((part) => part.length < 12))) return undefined;
 	const { value, positions } = read(text);
 	let from = 0, start = -1, end = -1;

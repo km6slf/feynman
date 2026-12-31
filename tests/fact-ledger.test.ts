@@ -308,6 +308,20 @@ test("a quote that leaves out columns of a table row is saved with the whole row
 	for (const quote of ["Membership and other income 6,750 6,999 4.7 %", "Membership and other income 6,447 6,750 4.7 %", "Membership income 6,750 6,447 4.7 %", "Net sales 6,750 6,447 4.7 %"]) assert.ok("problem" in save(texts, "Income rose 4.7%", quote, PAPER), quote);
 });
 
+test("shortened rows may skip empty cells and be joined", () => {
+	const table = "Shops Net sales $ 23,763 NP $ 23,099 NP 2.9% $ 93,015 NP $ 90,238 NP 3.1% Membership and other income 2 636 NP 595 NP 6.9% 2,525 NP 2,323 NP 8.7% Gross profit 3 2,654 11.2% Online Net sales $ 10,000 NP $ 9,000 NP 11.1% $ 40,000 NP $ 38,000 NP 5.3%";
+	const texts = opened(page(PAPER, table));
+	const one = fact(save(texts, "Membership and other income was 2,525, up 8.7%", "Membership and other income 2 2,525 NP 2,323 NP 8.7%", PAPER));
+	assert.equal(one.quote, "Membership and other income 2 636 NP 595 NP 6.9% 2,525 NP 2,323 NP 8.7%");
+	const two = fact(save(texts, "Shops sold 93,015 and online sold 40,000", "Shops Net sales $ 93,015 NP $ 90,238 NP 3.1% … Online Net sales $ 40,000 NP $ 38,000 NP 5.3%", PAPER));
+	assert.match(two.quote, /^Shops Net sales \$ 23,763 .* 3\.1% … Online Net sales .* 5\.3%$/);
+	const unmarked = fact(save(texts, "Shops sold 93,015 and online sold 40,000", "52 Weeks Ended 1/30/2026 1/31/2025 Shops Net sales $ 93,015 NP $ 90,238 NP 3.1% Online Net sales $ 40,000 NP $ 38,000 NP 5.3%", PAPER));
+	assert.equal(unmarked.quote, two.quote);
+	const prose = opened(page(PAPER, "In 2026 sales rose 8.1 percent, to 269 billion. Costs were 12 and 14. In 2025 profit rose 5 percent, to 7 billion."));
+	assert.ok("problem" in save(prose, "Sales rose 8.1 percent", "In 2026 sales rose 8.1 percent, to 269 billion In 2025 profit rose 5 percent, to 7 billion", PAPER), "sentences are not joined");
+	for (const quote of ["Online Net sales $ 40,000 NP $ 38,000 NP 5.3% … Shops Net sales $ 93,015 NP $ 90,238 NP 3.1%", "Shops Net sales $ 93,015 NP $ 90,238 NP 3.1% … Online income $ 40,000 NP $ 38,000 NP 5.3%", "Shops Net sales $ 40,000 NP $ 38,000 NP 5.3%"]) assert.ok("problem" in save(texts, "Online sold 40,000", quote, PAPER), quote);
+});
+
 test("a refusal shows where the source has the missing figures", () => {
 	const texts = opened(page(PAPER, `Membership fees $5,907 $5,323 $4,828 in the table. ${"Other text about the stores. ".repeat(20)}Membership fee revenue increased 11% in 2026, driven by new member sign-ups.`));
 	const quote = "Membership fee revenue increased 11% in 2026, driven by new member sign-ups.";
