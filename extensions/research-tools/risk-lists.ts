@@ -26,3 +26,40 @@ export function thinRiskLists(markdown: string): ThinList[] {
 		return gone.length < FEW ? [] : [{ line: list.line, text: list.text, conflict: `the risks for this year leave out ${gone.join(", ")}, which the list of the same company for the other year has. Search the report of this year for them. Add each one that it names, with its fact, or say that it no longer names it` }];
 	}));
 }
+
+export type RisksLeftOut = { company: string; leftOut: string[]; notes: string };
+
+/** The text under each heading about risks, up to the next heading of the same or a higher level. */
+function riskSections(markdown: string): string {
+	let level = 0;
+	return markdown.split("\n").filter((line) => {
+		const heading = /^(#{1,6})\s+(.*)/.exec(line);
+		if (heading && (!level || heading[1]!.length <= level)) level = /\brisks?\b/i.test(heading[2]!) ? heading[1]!.length : 0;
+		return level > 0;
+	}).join("\n");
+}
+
+/**
+ * The researcher wrote down ten risks, and the report names four without saying that it is a selection. The notes of a
+ * company are found by their file name, "<slug>-research-<company>.md".
+ */
+export function risksLeftOut(report: string, notes: { name: string; text: string }[]): RisksLeftOut[] {
+	const section = riskSections(report);
+	if (!section) return [];
+	const companies = notes.map(({ name }) => /-research-([\p{L}\d]+)\.md$/iu.exec(name)?.[1]?.toLowerCase() ?? "");
+	const topics = (text: string) => Object.keys(SUBJECTS).filter((name) => SUBJECTS[name]!.test(text));
+	// A list can run over several lines after the company's name.
+	const parts = new Map<string, string>();
+	let current = "";
+	for (const line of section.split("\n")) {
+		const named = companies.filter((company) => company && line.slice(0, 80).toLowerCase().includes(company));
+		if (named.length === 1) current = named[0]!;
+		if (current) parts.set(current, `${parts.get(current) ?? ""}\n${line}`);
+	}
+	return notes.flatMap(({ name, text }, index) => {
+		const company = companies[index]!, said = parts.get(company);
+		if (!said) return [];
+		const known = topics(said), leftOut = topics(riskSections(text)).filter((topic) => !known.includes(topic));
+		return leftOut.length < FEW ? [] : [{ company, leftOut, notes: name }];
+	});
+}

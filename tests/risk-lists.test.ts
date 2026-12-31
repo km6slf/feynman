@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { checkDraft } from "../extensions/research-tools/fact-ledger.js";
 import { editingNotes, scopeWithoutFact } from "../extensions/research-tools/meaning.js";
-import { thinRiskLists } from "../extensions/research-tools/risk-lists.js";
+import { risksLeftOut, thinRiskLists } from "../extensions/research-tools/risk-lists.js";
 
 const before = "- **Bolt (FY2025 10-K, filed March 14, 2025):** competition [F1a2b3c]; suppliers; cyberattacks; litigation; foreign-exchange rates";
 const report = (now: string) => `## Main risks\n${before}\n${now}\n## Caveats\n`;
@@ -35,4 +35,12 @@ test("what a company's figure leaves out needs a fact", () => {
 test("\"not reliably supported\" claims that something is missing", () => {
 	for (const text of ["Bolt net income for both years was not reliably supported by saved facts.", "Bolt: operating income only reliably supported; net income not included to avoid unsupported figures."]) assert.equal(checkDraft(text, new Map()).problems.claimsOfAbsence.length, 1, text);
 	assert.equal(checkDraft("Bolt is not fully dependent on one supplier.", new Map()).problems.claimsOfAbsence.length, 0);
+});
+
+test("risks that the notes name and the report does not are listed for each company", () => {
+	const notes = [{ name: "x-research-bolt.md", text: "# Bolt\n## 6. Top risks\n1. competition\n2. cyberattacks\n### More\n3. labor costs\n4. suppliers\n## Sales\nlitigation" }, { name: "x-research-nut.md", text: "## Risks\ncompetition, inflation" }];
+	const said = "## Sales\nBolt has suppliers.\n### Risks\nBolt (Item 1A): competition [F1a2b3c].\nNut: competition; inflation.\n## Caveats\nBolt: labor";
+	assert.deepEqual(risksLeftOut(said, notes), [{ company: "bolt", leftOut: ["cyberattacks and information systems", "suppliers", "employees and wages"], notes: "x-research-bolt.md" }]);
+	assert.deepEqual(risksLeftOut(said.replace("competition [F1a2b3c].", "competition; suppliers; data breaches."), notes), []);
+	assert.deepEqual(risksLeftOut("## Sales\nBolt grew.", notes), []);
 });

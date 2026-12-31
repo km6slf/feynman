@@ -15,7 +15,7 @@ import { scopeWithoutFact, addedRank, bareFractions, mixedAmounts, quarterOfAYea
 import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
 import { shortLedger } from "./ledger-view.js";
-import { thinRiskLists } from "./risk-lists.js";
+import { risksLeftOut, thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
@@ -715,7 +715,12 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			if (unreadFilings.length) shownLeftOut.add("filings not read");
 			const leftOut = ok && params.output && !held ? [...statedInSources, ...figuresLeftOut(markdown, savedQuantities(facts), pages(), quantities)].filter(({ passage }) => !shownLeftOut.has(passage)) : [];
 			for (const { passage } of leftOut) shownLeftOut.add(passage);
-			const rendered = ok && params.output && !held && !leftOut.length && !unread.length && !unreadFilings.length ? renderReport(markdown, facts) : undefined;
+			// Held once for each company: the agent may have a reason to name only some.
+			const ledgerPath = at(ctx?.cwd, params.ledger), notePrefix = basename(ledgerPath).replace(/facts\.jsonl$/, "research-");
+			const noteNames = ok && params.output && !held ? (await readdir(dirname(ledgerPath)).catch(() => [] as string[])).filter((name) => name.startsWith(notePrefix) && name.endsWith(".md")) : [];
+			const fewRisks = risksLeftOut(markdown, await Promise.all(noteNames.map(async (name) => ({ name, text: await readFile(resolve(dirname(ledgerPath), name), "utf8").catch(() => "") })))).filter(({ notes }) => !shownLeftOut.has(`risks ${notes}`));
+			for (const { notes } of fewRisks) shownLeftOut.add(`risks ${notes}`);
+			const rendered = ok && params.output && !held && !leftOut.length && !unread.length && !unreadFilings.length && !fewRisks.length ? renderReport(markdown, facts) : undefined;
 			// A source that exists may not vanish between the draft and the report. An agent can ignore a hint, so nothing is written until it is back.
 			let lost: { entry: string; foundTitle: string }[] = [];
 			if (rendered) {
@@ -746,9 +751,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				...(damaged.length ? { damagedLedgerEntries: damaged } : {}),
 				...(judgments.length ? { judgmentsToCheck: judgments.slice(0, 40) } : {}),
 				...(held ? { reviewIncomplete: `Nothing was written, because ${held.path} lacks:\n- ${held.gaps.join("\n- ")}\n${held.review ? `Run the reviewer agent with this task: "Add what is listed below to ${held.path}. Keep the rest of that file as it is, and do not repeat the whole review." Put the list above into the task.` : "Run the reviewer agent with the task text of your workflow, word for word."} Do not write the review yourself. Then correct the text and run this tool with output again.` } : {}),
+				...(fewRisks.length ? { risksLeftOut: { action: "Nothing was written yet. The research notes name these risks of the company, and the text does not. Add each one that the filing names in a few words, with a fact: search the filing with get_search_content and findText, and save the sentence with feynman_fact_save. Name none that the filing does not. Then run this tool with output again.", companies: fewRisks } } : {}),
 				...(leftOut.length ? { figuresLeftOut: { action: "Nothing was written yet. The text calls something not found or not disclosed, but these passages in its own sources name what was searched for and state amounts that no fact carries. If one answers the question, also in another form such as sales in dollars for each year, save it with feynman_fact_save and correct the text, the summary and every table. A growth rate can be calculated from two years. Then run this tool with output again.", passages: leftOut } } : {}),
 				...(lost.length ? { droppedButReal: { action: "Nothing was written yet. The draft listed these sources, this check found that they exist, and the report no longer lists them. Not having opened a source is no reason to remove it. Open each one, restore what the draft said about it if the source supports that, and save a fact for each figure. If you only confirm that it exists, list it with its title and link under `## Also mentioned`. Then run this tool with output again.", sources: lost } } : {}),
-				...(params.output ? { written: ok && !held && !leftOut.length && !unread.length && !unreadFilings.length && !lost.length ? written : `Nothing was written. ${unreadFilings.length ? "Look at filingsNotRead first." : lost.length ? "Look at droppedButReal first." : unread.length ? "Look at annualReportNotOpened first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : "Fix the problems above first."}` } : {}),
+				...(params.output ? { written: ok && !held && !leftOut.length && !unread.length && !unreadFilings.length && !fewRisks.length && !lost.length ? written : `Nothing was written. ${unreadFilings.length ? "Look at filingsNotRead first." : lost.length ? "Look at droppedButReal first." : unread.length ? "Look at annualReportNotOpened first." : held ? "Complete the review first." : leftOut.length ? "Look at figuresLeftOut first." : fewRisks.length ? "Look at risksLeftOut first." : "Fix the problems above first."}` } : {}),
 				...(ok ? {} : { nextSteps: [
 					"figuresNotInFact: the cited quote does not state this figure. Use the source's figure, or cite the fact that states it (savedAs lists facts with the same figure).",
 					"figuresWithoutFact: open the source, save the fact with feynman_fact_save, and add its ID after the claim. If the cited source does not state it, search the other sources and the web for the figure before removing it.",
