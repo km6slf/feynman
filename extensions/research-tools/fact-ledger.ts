@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
@@ -468,6 +469,8 @@ export async function wrongResults(cwd: string, command: string): Promise<{ name
 
 /** Lookups in a row after which an agent is asked to write down its corrections. */
 const LOOKUPS = 6;
+/** Research notes were written after 11 to 26 lookups in a dozen runs. Beyond that, an agent drifts to side topics while others wait. */
+const LOOKUPS_BEFORE_NOTES = 30;
 
 const REMOVED_ADDRESS = "(address removed: not opened or found in this run)";
 
@@ -503,6 +506,18 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	let lookups = 0;
 	const isLookup = (name: string) => /^(?:web_search|fetch_content|get_search_content)$/.test(name);
+	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
+	let ownNotes: string | undefined, looked = 0;
+	pi.on("tool_result", (event, ctx) => {
+		if (isLookup(event.toolName)) looked += 1;
+		// The brief of a researcher names the notes that it has to write.
+		const path = event.toolName === "read" && /-T\d+\.md$/.test(String((event.input as { path?: unknown }).path ?? "")) ? /outputs\/\.drafts\/[\w.-]+-research-[\w-]+\.md/.exec(event.content.map((part) => part.type === "text" ? part.text : "").join("\n"))?.[0] : undefined;
+		if (path) ownNotes = at(ctx.cwd, path);
+	});
+	pi.on("tool_call", (event) => {
+		if (!isLookup(event.toolName) || !ownNotes || looked < LOOKUPS_BEFORE_NOTES || existsSync(ownNotes)) return undefined;
+		return { block: true, reason: `[Feynman] ${looked} lookups and no notes yet, while the rest of the research waits for them. Read the ledger and write ${ownNotes} now, with what you have for each item of your brief. Then this lookup works again, for an item that is still missing.` };
+	});
 	// Agents follow the reminder below only halfway: they save facts and look up the next thing.
 	pi.on("tool_call", async (event) => {
 		if (!isLookup(event.toolName) || !openText || !corrects.has(openText.path) || lookups < 2 * LOOKUPS) return undefined;
@@ -531,12 +546,12 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		return { content: [...event.content, ...notes.map((text) => ({ type: "text" as const, text })), { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
 	});
 	// An agent reads on and loses the figures it saw when its session is summarized. Code saves them word for word: after some lookups without a save, and once the notes are written.
-	const looked = new Set<string>(), kept = new Map<string, Fact>();
+	const examined = new Set<string>(), kept = new Map<string, Fact>();
 	let sinceSave = 0;
 	const keepFigures = async (cwd: string, ledger: string): Promise<Fact[]> => {
-		const question = projectQuestion(cwd), pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !looked.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
+		const question = projectQuestion(cwd), pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !examined.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
 		if (!question || !pages.length) return [];
-		for (const { url } of pages) looked.add(url);
+		for (const { url } of pages) examined.add(url);
 		const facts = parseLedger(await readLedger(ledger)).facts, added: Fact[] = [];
 		for (const { source, sentence } of unsavedMeasures(question, pages, (text) => hasFigures(facts, text))) {
 			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
@@ -563,7 +578,6 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		kept.clear();
 		return left.length ? say(`The documents you opened also state these figures for the user's question, and your notes do not have them. They are in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${list(left)}`) : undefined;
 	});
-	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
 
 	pi.registerTool({

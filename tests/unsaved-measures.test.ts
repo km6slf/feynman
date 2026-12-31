@@ -69,3 +69,20 @@ test("a researcher that reads on without saving keeps the key figures, and its n
 		if (before === undefined) delete process.env.PI_WEB_ACCESS_CACHE_ROOT; else process.env.PI_WEB_ACCESS_CACHE_ROOT = before;
 	}
 });
+
+test("a researcher that looks up more and more has to write its notes first", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "notes-"));
+	mkdirSync(join(dir, "outputs/.drafts"), { recursive: true });
+	type Hook = (event: unknown, ctx: unknown) => unknown;
+	const results: Hook[] = [], calls: Hook[] = [];
+	registerFactLedgerTools({ registerTool: () => {}, on: (name: string, handler: Hook) => { if (name === "tool_result") results.push(handler); if (name === "tool_call") calls.push(handler); }, getActiveTools: () => [] } as never);
+	const after = (event: object) => Promise.all(results.map((handler) => handler({ content: [], input: {}, ...event }, { cwd: dir })));
+	const blocked = async () => (await Promise.all(calls.map((handler) => handler({ toolName: "web_search", input: {} }, { cwd: dir })))).some((reply) => (reply as { block?: boolean } | undefined)?.block);
+	const lookUp = async (times: number) => { for (let count = 0; count < times; count++) await after({ toolName: "web_search" }); };
+	await lookUp(40);
+	assert.equal(await blocked(), false, "an agent without a brief for notes is free");
+	await after({ toolName: "read", input: { path: "outputs/.plans/x-T1.md" }, content: [{ type: "text", text: "Output: write findings to outputs/.drafts/x-research-bolt.md." }] });
+	assert.equal(await blocked(), true);
+	writeFileSync(join(dir, "outputs/.drafts/x-research-bolt.md"), "# Bolt");
+	assert.equal(await blocked(), false);
+});
