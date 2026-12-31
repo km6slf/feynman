@@ -8,6 +8,7 @@ type Page = { url: string; title?: string; content: string };
 export type FigurePassage = { source: string; document: string; text: string; score: number };
 
 const FIGURE = /[$€£¥]\s?\d|\d\s?(?:%|percent\b|(?:thousand|million|billion|trillion)\b)|\b\d{1,3},\d{3}\b/i;
+const AMOUNT = /[$€£¥]\s?\d[\d.,]*|\d[\d.]*\s?%/g;
 /** Words that name a form of figure, not its subject: nearly every sentence of a report has one of them. */
 const COMMON = new Set("sales sale revenue revenues growth income total net other company percent percentage figure amount amounts year annual measure number share rate and the for per its with from".split(" "));
 const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)", FULL_YEAR = /\bfiscal(?: year)? 20\d\d|full[- ]year|5[23] weeks|\b(?:in|during|for) 20\d\d/i;
@@ -35,6 +36,8 @@ export function figurePassages(topic: string, pages: Page[], subject = "", maxCh
 		const text = withoutTags(page.content).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ");
 		if (name && !`${page.url} ${page.title ?? ""} ${text.slice(0, 9000)}`.toLowerCase().includes(name)) continue;
 		const document = describeDocument(page), near = new RegExp(`(?<!\\p{L})(?:e-?)?(?:${words.join("|")})`, "giu");
+		// "Membership fee revenue was $4.4 billion": the amount belongs to these words.
+		const stated = new RegExp(`(?<!\\p{L})(?:${words.join("|")})[^.;]{0,40}?\\b(?:was|were|is|are|of|represented|increased|grew|rose|to)\\s(?:approximately |about )?(?:[$€£¥]\\s?\\d|\\d[\\d.]*\\s?%)`, "iu");
 		let end = 0;
 		for (const match of text.matchAll(near)) {
 			// A word inside the last passage does not start another one.
@@ -47,7 +50,10 @@ export function figurePassages(topic: string, pages: Page[], subject = "", maxCh
 			if (seen.has(key)) continue;
 			seen.add(key);
 			const lower = passage.toLowerCase(), after = text.slice(match.index, match.index + match[0].length + 120);
-			const score = 3 * words.filter((word) => lower.includes(word)).length + (FULL_YEAR.test(passage) ? 2 : 0) + (FIGURE.test(after) ? 2 : 0) - (/quarter|\bQ[1-4]\b|1[23] weeks/i.test(passage) ? 2 : 0);
+			// Only sentences that name the topic count: the first one often just says how a figure is recorded, and the next one gives it.
+			const own = passage.split(/[.;•]\s/).filter((sentence) => words.some((word) => sentence.toLowerCase().includes(word)));
+			const best = Math.max(0, ...own.map((sentence) => Math.min(3, new Set(sentence.match(AMOUNT) ?? []).size) + (/respectively/i.test(sentence) ? 2 : 0) + (stated.test(sentence) ? 4 : 0)));
+			const score = 3 * words.filter((word) => lower.includes(word)).length + (FULL_YEAR.test(passage) ? 2 : 0) + (FIGURE.test(after) ? 2 : 0) + best - (/quarter|\bQ[1-4]\b|1[23] weeks/i.test(passage) ? 2 : 0);
 			found.push({ source: page.url, document, text: passage.trim(), score });
 		}
 	}
@@ -60,6 +66,15 @@ export function figurePassages(topic: string, pages: Page[], subject = "", maxCh
 		size += item.text.length;
 	}
 	return { words, total: found.length, passages };
+}
+
+/** A search for "eCommerce net sales" that finds nothing in a report which says "net sales related to eCommerce": the figures for its telling words. */
+export function figuresInstead(event: { toolName: string; input: Record<string, unknown>; details?: unknown }, cacheDir?: string): string | undefined {
+	const { input } = event, details = (event.details ?? {}) as { matchCount?: unknown; url?: unknown }, id = input.responseId;
+	const terms = (Array.isArray(input.findText) ? input.findText : [input.findText]).filter((term): term is string => typeof term === "string");
+	if (event.toolName !== "get_search_content" || !terms.length || details.matchCount !== 0 || typeof id !== "string" || typeof details.url !== "string") return undefined;
+	const { passages, words } = figurePassages(terms.join(" "), storedPages(id, cacheDir).filter((page) => page.url === details.url), "", 3500);
+	return passages.length ? `Your words do not stand together in this document, but it has these figures near ${words.map((word) => `"${word}"`).join(" or ")} (feynman_figure_search shows more, from all opened documents):\n\n${passages.map((item) => `- …${item.text}…`).join("\n")}` : undefined;
 }
 
 export function registerFigureSearchTool(pi: ExtensionAPI): void {

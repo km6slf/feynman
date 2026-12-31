@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { figuresInstead } from "./figure-search.js";
 import { logSearch, missingPassages, storedPages } from "./page-search.js";
 import { arrayValue, recordValue, stringValue } from "./science-database-utils.js";
 
@@ -336,7 +337,7 @@ export function registerSourceCapture(pi: ExtensionAPI): SourceTexts {
 	const opened = new Set<string>();
 	pi.on("tool_result", (event, ctx) => {
 		if (!event.isError) logSearch(event as unknown as ToolResult);
-		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult);
+		const extra = event.isError ? undefined : missingPassages(event as unknown as ToolResult) ?? figuresInstead(event as unknown as ToolResult);
 		const complete = extra ? [...event.content, { type: "text" as const, text: extra }] : event.content;
 		captureSourceText(texts, { ...event, content: complete } as unknown as ToolResult, ctx.cwd);
 		const note = repeatNote(event as unknown as ToolResult, opened);
