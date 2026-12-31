@@ -208,10 +208,13 @@ export function confirmLabels(markdown: string, inputs: Quantity[], read: (text:
 const DIVISION = /(?<![\d.,])[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*[\/÷]\s*[$€£]?(\d[\d,]*(?:\.\d+)?)\s?([BMK]|bn|billion|million)?\s*(?:=|≈)\s*[~≈]?(\d+(?:\.\d+)?)\s?%/gi;
 
 const AMOUNT = "[$€£]?(\\d[\\d,]*(?:\\.\\d+)?)\\s?([BMK]|bn|billion|million)?(?![\\w%])", SHARE = "([+−–-])?\\s?[~≈]?(\\d+(?:\\.\\d+)?)\\s?%";
-/** Now, before, stated growth, in the three ways that notes write it. */
+/** Now, before, stated growth, in the ways that notes and drafts write it. */
 const GROWTH: { form: RegExp; pick: (match: RegExpMatchArray) => (string | undefined)[] }[] = [
 	{ form: new RegExp(`(?<![\\d.,])${AMOUNT},? \\(?(up|down)\\s?${SHARE},? from ${AMOUNT}`, "gi"), pick: (m) => [m[1], m[2], m[6], m[7], m[3] === "down" ? "-" : m[4], m[5]] },
 	{ form: new RegExp(`(?<![\\d.,])${AMOUNT}\\s*[/÷]\\s*${AMOUNT}\\s*[−–-]\\s*1\\s*[=≈]+\\s*${SHARE}`, "gi"), pick: (m) => [m[1], m[2], m[3], m[4], m[5], m[6]] },
+	// "$6.750B (FY2025 $6.447B; +8.7%" and "$6.750B in FY2026, up from $6.447B in FY2025 (+8.7%)".
+	{ form: new RegExp(`(?<![\\d.,])${AMOUNT} \\((?:vs\\.? )?(?:FY\\s?|fiscal )?20\\d\\d:? ${AMOUNT}[;,] ${SHARE}(?! \\(?(?:cc|adj))`, "gi"), pick: (m) => m.slice(1, 7) },
+	{ form: new RegExp(`(?<![\\d.,])${AMOUNT}(?: in (?:FY\\s?|fiscal )?20\\d\\d)?,? (?:up|down) from ${AMOUNT}(?: in (?:FY\\s?|fiscal )?20\\d\\d)? \\(${SHARE}`, "gi"), pick: (m) => m.slice(1, 7) },
 	{ form: new RegExp(`${SHARE}:? \\(${AMOUNT}\\s*[/÷]\\s*${AMOUNT}\\s*[−–-]\\s*1\\)`, "gi"), pick: (m) => [m[3], m[4], m[5], m[6], m[1], m[2]] },
 ];
 

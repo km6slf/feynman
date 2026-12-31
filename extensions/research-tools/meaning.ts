@@ -195,6 +195,31 @@ export function subjectBefore(quote: string, before: string, after = ""): string
 	return text.length < 20 ? undefined : `The quote starts in the middle of a passage and may be about one segment, group or product only. The source around it: "…${text} […] ${next}…". If that names a part of the company or study, name it in the claim and in the text.`;
 }
 
+/**
+ * "Membership and other income increased 8.7%" stands under the heading of one segment. A row of the same report has the
+ * amounts of the whole company, which grew by 4.7%: two saved facts with one label that cannot be about the same thing.
+ */
+export function growthOfAPart(sentence: string, facts: Map<string, Cited>): string[] {
+	const text = sentence.replace(TAGS, " "), number = (value: string) => Number(value.replace(/,/g, ""));
+	return [...new Set(sentence.match(/\bF[0-9a-f]{6}\b/g) ?? [])].flatMap((id) => {
+		const fact = facts.get(id), said = fact && /(?:^|[.…]\s*)([A-Z][A-Za-z ]{5,60}?)\s+(increased|grew|rose|decreased|declined|fell)\s+(?:by\s+)?(\d+(?:\.\d+)?)\s?%/.exec(fact.quote.trim());
+		if (!said || !text.includes(`${said[3]}%`) && !text.includes(`${said[3]} %`)) return [];
+		const rate = number(said[3]!) * (/^(?:de|fell)/.test(said[2]!) ? -1 : 1), label = said[1]!.toLowerCase(), digits = said[3]!.split(".")[1]?.length ?? 0;
+		// The sentence already names the part: "Sam's Club".
+		const own = plain(`${fact.title ?? ""} ${fact.quote}`), around = plain(fact.context ?? "");
+		if (subjectsIn(text).some((name) => around.includes(plain(name)) && !own.includes(plain(name)))) return [];
+		for (const [otherId, other] of facts) {
+			const quote = other.quote.trim();
+			if (otherId === id || other.source !== fact.source || !quote.toLowerCase().startsWith(label)) continue;
+			const row = /^(?:\s*\(\d\))?\s*[$€£]?\s*(\d[\d,]*(?:\.\d+)?)\s+[$€£]?\s*(\d[\d,]*(?:\.\d+)?)(?![\d%]|\s?%)/.exec(quote.slice(label.length));
+			if (!row || !number(row[2]!) || row[1]!.replace(/\D/g, "").length < 3) continue;
+			const result = (number(row[1]!) / number(row[2]!) - 1) * 100;
+			if (Math.abs(result - rate) > Math.max(0.6 * 10 ** -digits, 0.1)) return [`${id} says ${said[3]}% for "${said[1]}", but the amounts of ${otherId} (${row[2]} to ${row[1]}) give ${result.toFixed(1)}%. The passage of ${id} is about one part of the company: open it and see which. Name that part, or use the growth of the amounts and write its formula`];
+		}
+		return [];
+	});
+}
+
 /** "Both margins were flat or improving: 3.85% → 3.93%; 4.31% → 4.18%": one of the two went the other way. */
 export function bothMoveAlike(sentence: string): string[] {
 	const text = sentence.replace(TAGS, ""), claim = /\bboth\b[^.;:]*?\b(?:(improv\w*|expand\w*|ros?e|rising|increas\w*|grew|growing|higher)|(declin\w*|fell|falling|shr[aiu]nk\w*|decreas\w*|narrow\w*|lower))\b/i.exec(text);
