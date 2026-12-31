@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { comparedWithoutBoth, oneSidedLead } from "../extensions/research-tools/both-sides.js";
+import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears } from "../extensions/research-tools/both-sides.js";
 import { wrongDivisions } from "../extensions/research-tools/calculations.js";
 import { fuelLeftOut } from "../extensions/research-tools/meaning.js";
 
@@ -30,4 +30,10 @@ test("proof of faster growth needs the rate of the other side", () => {
 test("a written-out growth formula is rounded, not cut", () => {
 	assert.equal(wrongDivisions("Online sales: 99.6 ÷ 79.3 − 1 ≈ **+25.5%** [Faaaaaa]").length, 1);
 	assert.deepEqual(wrongDivisions("Online sales: 99.6 ÷ 79.3 − 1 ≈ +25.6%; 15.0 ÷ 12.1 − 1 = 24.0%"), []);
+});
+
+test("two rates joined by then name their years", () => {
+	assert.equal(ratesWithoutYears("Bolt grew faster in sales (+10.1% then +8.1%) than Nut (+4.7% then +5.0%).").length, 2);
+	assert.deepEqual(ratesWithoutYears("Bolt grew +8.1% in FY2025, then +10.1% in FY2026."), []);
+	assert.deepEqual(ratesWithoutYears("Bolt grew +8.1% then +10.1% (FY2025, FY2026)."), []);
 });

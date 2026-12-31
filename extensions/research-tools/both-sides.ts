@@ -37,3 +37,11 @@ export function oneSidedLead(sentence: string): string[] {
 	const missing = MEASURES.filter(([, words]) => withRate(sides[at]!).some((part) => words.test(part)) && !others.some((part) => words.test(part))).map(([name]) => name);
 	return missing.length ? [`faster growth is claimed with ${missing.join(" and ")}, and the rate of the other side is not given for ${missing.length > 1 ? "them" : "it"}. Look it up in the facts or work it out for the same year. If the other side grew faster in it, say so or leave the measure out`] : [];
 }
+
+/** "Bolt grew faster (+10.1% then +8.1%)": the newer year stands first, so faster growth reads as a slowdown. */
+export function ratesWithoutYears(sentence: string): string[] {
+	const text = sentence.replace(/\[[^\]]*\]/g, "").replace(/\*+/g, "");
+	return /^\s*\|/.test(text) ? [] : [...text.matchAll(/[+−-]?\d+(?:\.\d+)?\s?%\s*,?\s+(?:and )?then\s+[+−-]?\d+(?:\.\d+)?\s?%/gi)]
+		.filter((match) => !/\b(?:FY\s?\d{2,4}|(?:19|20)\d\d)\b/.test(text.slice(Math.max(0, match.index - 25), match.index + match[0].length + 25)))
+		.map((match) => `"${match[0].replace(/\s+/g, " ")}" does not say which year is which, and "then" tells a reader that the second rate is the newer one. Put the earlier year first and name both years`);
+}
