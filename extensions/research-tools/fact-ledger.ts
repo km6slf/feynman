@@ -13,6 +13,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
+import { statedPart } from "./stated-part.js";
 import { annualReportsNotOpened, contradictionsOf, factsAgainst, figuresLeftOut, growthToWorkOut, statedAfterTerm } from "./unsaved-figures.js";
 import { type Column, columnsOf, guessedYear, lostColumnsNote, pairedColumns, showColumns, swappedLabels, unconfirmedColumns } from "./table-columns.js";
 
@@ -100,7 +101,7 @@ function namesDocument(title: string, text: string): boolean {
 }
 
 /** Accepts a fact only when the quote is in text that a tool returned for that source in this session. */
-export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string } {
+export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; note?: string } | { problem: string; isStated?: (text: string) => boolean } {
 	const claim = input.claim.trim(), source = input.source.trim();
 	let quote = input.quote.trim();
 	if (!claim) return { problem: "The claim is empty." };
@@ -131,7 +132,7 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	const missing = missingFrom(stated.filter((item) => !item.minor), known);
 	if (missing.length) {
 		const passage = opened.map((entry) => passageWithFigures(entry.text, missing)).find(Boolean);
-		return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.${passage ? ` This source has them here: "${passage}". Quote that, or join both quotes with "…" in the order of the page.` : " Save each quote as its own fact, with only the figures it states."}` };
+		return { problem: `The quote does not state ${missing.join(", ")}. Use the figures, scale and currency as the source gives them, or quote the sentence that states them.${passage ? ` This source has them here: "${passage}". Quote that, or join both quotes with "…" in the order of the page.` : " Save each quote as its own fact, with only the figures it states."}`, isStated: (text) => !missingFrom(quantities(text).filter((item) => !item.minor), known).length };
 	}
 	const { entry, at } = hit;
 	const table = columnsOf(entry.text, at.start, at.end), columns = table.length ? table : pairedColumns(entry.text, at.start, at.end), swapped = swappedLabels(claim, columns);
@@ -539,9 +540,15 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			for (const input of params.facts) {
 				// One proper title per source is enough; later facts from it reuse the title.
 				const title = input.title ?? [...existing.values()].find((fact) => !isFileName(fact.title) && sourceKey(fact.source) === sourceKey(input.source))?.title;
-				const result = checkFact(texts, title ? { ...input, title } : input);
+				let result = checkFact(texts, title ? { ...input, title } : input);
+				// One figure too many should not cost the finding: the part that the quote states is saved.
+				const part = "problem" in result && result.isStated ? statedPart(input.claim.trim(), result.isStated) : undefined;
+				if (part && "problem" in result) {
+					const shorter = checkFact(texts, { ...input, claim: part.claim, ...(title ? { title } : {}) });
+					if ("fact" in shorter) result = { fact: shorter.fact, note: [`Saved without "${part.leftOut.join('", "')}". ${result.problem}`, shorter.note].filter(Boolean).join(" ") };
+				}
 				if ("problem" in result) { rejected.push({ claim: input.claim, source: input.source, problem: result.problem }); continue; }
-				const other = otherYear(input.claim, existing.values());
+				const other = otherYear(result.fact.claim, existing.values());
 				if (other) { rejected.push({ claim: input.claim, source: input.source, problem: `${other.id} gives ${other.figure} to ${other.year}. Look up which name the company itself uses for this fiscal year; it is often the year in which it ends. If ${other.id} is right, cite it, or correct the year here. If it is wrong, say so in your notes and save the fact with both names, such as "FY2026 (called FY2025 in ${other.id})".` }); continue; }
 				if (!existing.has(result.fact.id)) lines += `${JSON.stringify(result.fact)}\n`;
 				existing.set(result.fact.id, result.fact);
