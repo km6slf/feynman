@@ -91,7 +91,25 @@ export async function filingsForQuestion(question: string, years: number, load: 
 	return read.filter((item): item is CompanyFilings => Boolean(item?.filings.length));
 }
 
-export function registerCompanyFilingsTool(pi: ExtensionAPI): void {
+/** Agents put a file name into a folder that they remember wrongly. The company's number in the address is enough to show the right ones. */
+export async function rightAddress(wrong: string, load: Load = loadJson): Promise<string | undefined> {
+	const [, cik, file = ""] = /^https?:\/\/(?:www\.)?sec\.gov\/Archives\/edgar\/data\/0*(\d+)\/(?:\S*\/)?([^/\s?#]*)/i.exec(wrong) ?? [];
+	if (!cik) return undefined;
+	const { filings } = await filingsOf({ cik: Number(cik), name: "", ticker: "" }, 3, load);
+	const same = filings.flatMap(({ url, releases }) => [url, ...releases.flatMap(({ urls }) => urls)]).find((url) => file && url.toLowerCase().endsWith(`/${file.toLowerCase()}`));
+	if (same) return same === wrong ? undefined : `[Feynman] The document exists at another address. Open this one with fetch_content: ${same}`;
+	return filings.length ? `[Feynman] That address is wrong, and the filing is not missing. These are the company's filings, from the SEC's list. Open the one you need with fetch_content:\n${showFilings({ company: { cik: Number(cik), name: "", ticker: "" }, filings }).split("\n").slice(1).join("\n")}` : undefined;
+}
+
+export function registerCompanyFilingsTool(pi: ExtensionAPI, load: Load = loadJson): void {
+	pi.on("tool_result", async (event) => {
+		if (event.toolName !== "fetch_content") return undefined;
+		const text = event.content.map((part) => part.type === "text" ? part.text : "").join("\n"), input = event.input as { url?: unknown; urls?: unknown };
+		if (!/\bHTTP 40[34]\b/.test(text.slice(0, 2000))) return undefined;
+		const urls = [input.url, ...(Array.isArray(input.urls) ? input.urls : [])].filter((url): url is string => typeof url === "string" && /sec\.gov\/Archives\/edgar\/data\//i.test(url)).slice(0, 3);
+		const notes = (await Promise.all(urls.map((url) => rightAddress(url, load).catch(() => undefined)))).filter((note): note is string => Boolean(note));
+		return notes.length ? { content: [...event.content, { type: "text" as const, text: [...new Set(notes)].join("\n") }] } : undefined;
+	});
 	pi.registerTool({
 		name: "feynman_company_filings",
 		label: "Company Filings",

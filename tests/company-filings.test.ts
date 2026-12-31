@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { filingsForQuestion, findCompany, namesIn, showFilings } from "../extensions/research-tools/company-filings.js";
+import { filingsForQuestion, findCompany, namesIn, registerCompanyFilingsTool, showFilings } from "../extensions/research-tools/company-filings.js";
 import { withQuestion } from "../extensions/research-tools/plan-check.js";
 
 const LIST = { 0: { cik_str: 7, ticker: "BLT", title: "BOLT WHOLESALE CORP /NEW" }, 1: { cik_str: 8, ticker: "NUT", title: "Nut Inc." }, 2: { cik_str: 9, ticker: "BLTX", title: "Bolt Threads, Inc." } };
@@ -48,4 +48,14 @@ test("each annual report comes with the release for its year, and goes into the 
 test("a question without companies, or a list that cannot be reached, gives nothing", async () => {
 	assert.deepEqual(await filingsForQuestion("How do solar cells age?", 2, load), []);
 	assert.deepEqual(await filingsForQuestion(QUESTION, 2, async () => { throw new Error("offline"); }), []);
+});
+
+test("a wrong SEC address is answered with the right one", async () => {
+	const handlers: ((event: unknown) => Promise<{ content: { text: string }[] } | undefined>)[] = [];
+	registerCompanyFilingsTool({ on: (_name: string, handler: never) => handlers.push(handler), registerTool: () => {} } as never, load);
+	const ask = async (url: string, text = "Error: HTTP 404: Not Found") => (await handlers[0]!({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }] }))?.content.at(-1)?.text;
+	assert.match((await ask("https://www.sec.gov/Archives/edgar/data/7/7999/release.htm"))!, /another address.*\/data\/7\/7267\/release\.htm$/);
+	assert.match((await ask("https://www.sec.gov/Archives/edgar/data/7/7999/other.htm"))!, /not missing[\s\S]*annual26\.htm/);
+	assert.equal(await ask("https://www.sec.gov/Archives/edgar/data/7/7999/release.htm", "The full text"), undefined);
+	assert.equal(await ask("https://bolt.example/release.htm"), undefined);
 });
