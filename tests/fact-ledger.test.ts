@@ -801,6 +801,12 @@ test("a calculation that code can repeat loses the label that says it was not re
 	assert.equal(label("Margin was 3.93% [our calculation, not repeated by code: 11,685 ÷ 297,247]."), "Margin was 3.93% [our calculation: 11,685 ÷ 297,247].");
 	assert.equal(label("Fees grew +15.8% (our calculation, not repeated by code: 4.4 ÷ 3.8 − 1 [F111111])."), "Fees grew +15.8% (our calculation: 4.4 ÷ 3.8 − 1 [F111111]).");
 	for (const text of ["Margin was 4.93% (our calculation, not repeated by code: 11,685 ÷ 297,247).", "Margin was 3.93% (our calculation, not repeated by code: 11,999 ÷ 305,318).", "The median was 3.93% (our calculation, not repeated by code: median of 12 values)."]) assert.equal(label(text), text);
+	const many = quantities("$150.4 billion, $706,413 million, $99.6 billion, $79.3 billion, $29.5 billion, $12.1 billion, 706,413 and 79.3 and $79,300").filter((item) => !item.minor);
+	const among = (text: string) => confirmLabels(text, many, quantities).text;
+	assert.equal(among("150.4 ÷ 706.413 = 21.3% (our calculation, not repeated by code: 150.4 ÷ 706.413)."), "150.4 ÷ 706.413 = 21.3% (our calculation: 150.4 ÷ 706.413).");
+	const chain = "150.4 ÷ (79.3 + 29.5 + 12.1) − 1 = 150.4 ÷ 120.9 − 1 = **+24.4%** (our calculation, not repeated by code: 150.4 ÷ 120.9 − 1)";
+	assert.equal(among(chain), chain.replace(", not repeated by code", ""));
+	for (const text of [chain.replace("24.4", "26.4"), "Sales grew 24.4% (our calculation, not repeated by code: 150.4 ÷ 120.9 − 1)."]) assert.equal(among(text), text);
 });
 
 test("a quote that runs on into the footnote still gets the table's column headings", () => {

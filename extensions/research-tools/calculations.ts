@@ -178,6 +178,9 @@ export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "",
 
 const UNREPEATED_LABEL = /our calculation, not repeated by code\s*[:;,]\s*((?:[^()[\]]|\((?:[^()[\]]|\([^()]*\))*\)|\[F[^\]]*\])*)/gi;
 
+/** "150.4 ÷ 706.413" with both amounts in billions: among many saved figures, each number alone can match one of another size. */
+const inOneScale = (formula: string): string[] => ["B", "M", "K"].map((unit) => formula.replace(/(?<![\d.,])\d[\d,]*(?:\.\d+)?(?![\d.,]*\d)(?!\s?[%\p{L}])/gu, (number) => /^(?:1|100)$/.test(number) ? number : `${number}${unit}`));
+
 /**
  * Agents also put "not repeated by code" on calculations that code can repeat. This works out the formula in each
  * such label from saved figures, and removes the words when every formula gives the figure in front of the label.
@@ -187,10 +190,16 @@ export function confirmLabels(markdown: string, inputs: Quantity[], read: (text:
 	const text = markdown.replace(UNREPEATED_LABEL, (label: string, body: string, at: number) => {
 		const before = markdown.slice(Math.max(0, at - 160), at).split("\n").at(-1)!.replace(/\[F[^\]]*\]/g, " ");
 		const stated = read(before).filter((item) => !item.minor).at(-1), written = formulas(body, inputs);
-		if (!stated || !written.length || written.some(({ result }) => result === undefined)) return label;
-		const results = written.map((formula) => recalculate(stated, inputs, formula.text));
-		if (!results.every(({ status, working }, index) => status === "matches" && working === written[index]!.text)) return label;
-		worked.set(results[0]!.figure, written.map((formula) => formula.text).join("; "));
+		if (!stated || !written.length) return label;
+		const gives = (formula: string) => [formula, ...inOneScale(formula)].some((form) => {
+			const [only, ...others] = formulas(form, inputs), { status, working } = recalculate(stated, inputs, form);
+			return only?.result !== undefined && !others.length && status === "matches" && working === only.text;
+		});
+		// "150.4 ÷ (79.3 + 29.5 + 12.1) − 1 = 150.4 ÷ 120.9 − 1 = 24.4%": the label repeats a step, and the text has the whole formula.
+		const whole = written.length === 1 && before.replace(/\*\*/g, "").includes(written[0]!.text) ? formulas(before, inputs).filter(({ text }) => text !== written[0]!.text) : [];
+		const shown = written.every(({ text }) => gives(text)) ? written : written[0]!.result === undefined ? whole.filter(({ text }) => gives(text)).slice(0, 1) : [];
+		if (!shown.length) return label;
+		worked.set(recalculate(stated, inputs, shown[0]!.text).figure, shown.map((formula) => formula.text).join("; "));
 		return label.replace(/, not repeated by code/i, "");
 	});
 	return { text, worked };

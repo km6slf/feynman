@@ -377,6 +377,14 @@ export function flatSales(sentence: string): string[] {
 	return flat && !/[−-]\s?\d+(?:\.\d+)?\s?%|(?<![\d.])0(?:\.\d+)?\s?%/.test(text) ? [`"${flat}" says that sales did not grow. Comparable sales are given as growth rates: 4.5% and then 4.6% is steady growth, and 5.9% and then 5.1% is slower growth. Write that, with the rate of each year`] : [];
 }
 
+const COUNTED_IN = /\b(\p{Lu}[\p{L}\d&.-]+(?:['’]s?)?)\s+(?:[\w-]+\s+){0,4}(?:e-?commerce|digital(?:ly-enabled)?|online|sales|revenues?|income|margins?|fees?|comps?|metrics?|measures?|figures?)\s+(?:[\w-]+\s+){0,2}(?:excludes?|includes?|omits?|(?:does|do) not (?:include|count))\s+(?!(?:only|the following)\b)/u;
+
+/** "Walmart's e-commerce excludes store pickup": what a company counts is a fact, and agents fill it in from memory. */
+export function scopeWithoutFact(sentence: string): string[] {
+	const text = sentence.replace(/\*+/g, "");
+	return COUNTED_IN.test(text) && !new RegExp(TAGS.source).test(text) ? ["this says what a company's figure includes or leaves out, and has no fact. Open the filing, save its own definition and add the ID, or take the statement out. Companies often count more than the name suggests"] : [];
+}
+
 /** "Read from the release but not saved as facts": the reader learns that a figure exists, and not which. */
 export function unsavedFigures(sentence: string): string[] {
 	return /\b(?:not|never)\s+(?:\w+\s+){0,2}(?:saved|fact-saved|fact-ID['’]?d)\b(?!\s+(?:the|any|an?|its|their|them)\b)/i.test(sentence) ? ['"not saved" is about your work, not about the subject. Open the source again, save the figures as facts, and state them in the text with their IDs. If no source states them, say what is not disclosed and which terms you searched for'] : [];
