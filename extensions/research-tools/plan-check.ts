@@ -66,10 +66,19 @@ export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
 	if (env.PI_SUBAGENT_CHILD === "1") return;
 	let question = "", since = 0, filings: Promise<CompanyFilings[]> = Promise.resolve([]);
 	const seen = new Map<string, string>();
+	let shown = false;
+	// The web search failed, and the agent spent nine minutes in raw files of the SEC and planned for the wrong years.
+	pi.on("tool_result", async (event) => {
+		if (!question || shown || event.toolName !== "web_search") return undefined;
+		const known = await filings;
+		if (!known.length || shown) return undefined;
+		shown = true;
+		return { content: [...event.content, { type: "text" as const, text: `[Feynman] These official documents are known already, from the filing list of the U.S. Securities and Exchange Commission. The newest annual report shows which fiscal years are the latest. Write the plan with these years now. The researchers open the documents with fetch_content; you do not need to read them for the plan.\n\n${known.map(showFilings).join("\n\n")}` }] };
+	});
 	pi.on("input", (event) => {
 		// Later replies such as "yes" or "continue" keep the question.
 		const asked = /^\/(?:deepresearch|lit)\s+(\S[\s\S]*)$/.exec(event.text.trim())?.[1];
-		if (asked) { question = asked.trim(); since = Date.now(); seen.clear(); filings = findFilings(question, Math.min(6, periodsAsked(question)?.count ?? 2)).catch(() => []); }
+		if (asked) { question = asked.trim(); since = Date.now(); seen.clear(); shown = false; filings = findFilings(question, Math.min(6, periodsAsked(question)?.count ?? 2)).catch(() => []); }
 	});
 	pi.on("tool_result", async (event, ctx) => {
 		if (!question || !/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;

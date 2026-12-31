@@ -18,4 +18,5 @@ test("a missed search is answered from the registers of papers", async () => {
 	const reply = await ask('"bolts" large shops', "TeamSpeak");
 	assert.match(reply!, /remove nothing because of it[\s\S]*Registers of papers have: Searching Bolts in Large Shops — https:\/\/arxiv\.org\/abs\/1$/);
 	assert.equal(await ask("bolts in large shops", "Bolts in large shops"), undefined);
+	assert.match((await ask("Bolt Inc 10-K annual report 2026", "TeamSpeak"))!, /feynman_company_filings gives/);
 });

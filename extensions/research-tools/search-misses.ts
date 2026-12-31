@@ -19,6 +19,8 @@ export function bestMatch(query: string, results: Listed[]): number {
 /** The numbered list of sources that ends the results of one query. */
 const listedIn = (text: string): Listed[] => [...text.matchAll(/\n\s*\d+\. ([^\n]+)\n\s+(https?:\S+)/g)].map((match) => ({ title: match[1]!, url: match[2]! }));
 
+/** Words of a search for company figures, which no register of papers has. */
+const COMPANY = /\b(?:10-[KQ]|earnings|annual report|investor relations|quarterly results|SEC filing|fiscal (?:year )?20\d\d|FY\s?20\d\d)\b/i;
 const LOW = 0.4;
 /** Registers always answer with something. A title counts as fitting when it has most words of the query. */
 const FITS = 0.6;
@@ -53,6 +55,7 @@ export function registerSearchMisses(pi: ExtensionAPI, search: Search = searchIn
 		const missed = missedQueries(queries, text).slice(0, 4);
 		if (!missed.length) return undefined;
 		const lines = await Promise.all(missed.map(async (query) => {
+			if (COMPANY.test(query)) return `- ${query}\n  For a listed company, feynman_company_filings gives the addresses of its annual reports and earnings releases.`;
 			const plain = query.replace(/["“”]|\bsite:\S+/g, " ").replace(/\s+/g, " ").trim();
 			const found = (await Promise.all((["arxiv", "crossref"] as const).map((source) => search(source, plain).catch(() => [])))).flat();
 			const fitting = [...new Map(found.map((item) => [item.title.toLowerCase(), item])).values()].map((item) => ({ ...item, match: bestMatch(plain, [{ title: item.title, url: "" }]) })).filter(({ match }) => match >= FITS).sort((left, right) => right.match - left.match).slice(0, 3);

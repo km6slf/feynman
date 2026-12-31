@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { filingsForQuestion, findCompany, namesIn, registerCompanyFilingsTool, showFilings } from "../extensions/research-tools/company-filings.js";
-import { withQuestion } from "../extensions/research-tools/plan-check.js";
+import { downloadsFilings, filingsForQuestion, findCompany, namesIn, registerCompanyFilingsTool, showFilings } from "../extensions/research-tools/company-filings.js";
+import { registerPlanCheck, withQuestion } from "../extensions/research-tools/plan-check.js";
 
 const LIST = { 0: { cik_str: 7, ticker: "BLT", title: "BOLT WHOLESALE CORP /NEW" }, 1: { cik_str: 8, ticker: "NUT", title: "Nut Inc." }, 2: { cik_str: 9, ticker: "BLTX", title: "Bolt Threads, Inc." } };
 const recent = {
@@ -52,10 +52,25 @@ test("a question without companies, or a list that cannot be reached, gives noth
 
 test("a wrong SEC address is answered with the right one", async () => {
 	const handlers: ((event: unknown) => Promise<{ content: { text: string }[] } | undefined>)[] = [];
-	registerCompanyFilingsTool({ on: (_name: string, handler: never) => handlers.push(handler), registerTool: () => {} } as never, load);
+	registerCompanyFilingsTool({ on: (name: string, handler: never) => name === "tool_result" && handlers.push(handler), registerTool: () => {} } as never, load);
 	const ask = async (url: string, text = "Error: HTTP 404: Not Found") => (await handlers[0]!({ toolName: "fetch_content", input: { url }, content: [{ type: "text", text }] }))?.content.at(-1)?.text;
 	assert.match((await ask("https://www.sec.gov/Archives/edgar/data/7/7999/release.htm"))!, /another address.*\/data\/7\/7267\/release\.htm$/);
 	assert.match((await ask("https://www.sec.gov/Archives/edgar/data/7/7999/other.htm"))!, /not missing[\s\S]*annual26\.htm/);
 	assert.equal(await ask("https://www.sec.gov/Archives/edgar/data/7/7999/release.htm", "The full text"), undefined);
 	assert.equal(await ask("https://bolt.example/release.htm"), undefined);
+});
+
+test("downloads from the SEC in a shell are told from searches in saved files", () => {
+	for (const command of ['curl -s -A "x" "https://www.sec.gov/cgi-bin/browse-edgar?company=Bolt"', "python3 -c 'import urllib.request; urllib.request.urlopen(\"https://data.sec.gov/x.json\")'"]) assert.equal(downloadsFilings(command), true, command);
+	for (const command of ["grep -n sec.gov outputs/.drafts/bolt-research.md", "curl -s https://bolt.example/", "cat > notes.md <<'EOF'\nhttps://www.sec.gov/Archives/x.htm\nEOF"]) assert.equal(downloadsFilings(command), false, command);
+});
+
+test("the first web search of a company question brings the filing list, once", async () => {
+	const handlers: { name: string; handler: (event: unknown, ctx: unknown) => Promise<{ content: { text: string }[] } | undefined> }[] = [];
+	registerPlanCheck({ on: (name: string, handler: never) => handlers.push({ name, handler }) } as never, {}, async (question, years) => filingsForQuestion(question, years, load));
+	const search = async () => { for (const { name, handler } of handlers) if (name === "tool_result") { const reply = await handler({ toolName: "web_search", input: {}, content: [] }, { cwd: "/nowhere" }); if (reply) return reply.content.at(-1)!.text; } return undefined; };
+	assert.equal(await search(), undefined);
+	await handlers.find(({ name }) => name === "input")!.handler({ text: `/deepresearch ${QUESTION}` }, {});
+	assert.match((await search())!, /known already[\s\S]*annual26\.htm/);
+	assert.equal(await search(), undefined);
 });

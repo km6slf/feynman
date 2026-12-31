@@ -101,7 +101,14 @@ export async function rightAddress(wrong: string, load: Load = loadJson): Promis
 	return filings.length ? `[Feynman] That address is wrong, and the filing is not missing. These are the company's filings, from the SEC's list. Open the one you need with fetch_content:\n${showFilings({ company: { cik: Number(cik), name: "", ticker: "" }, filings }).split("\n").slice(1).join("\n")}` : undefined;
 }
 
+/** Facts can be saved only from pages that fetch_content opened, and the filing list needs no search in raw files. */
+export const downloadsFilings = (command: string): boolean => /\bsec\.gov\b/i.test(command) && /\b(?:curl|wget|requests\.|urllib|urlopen|httpx|fetch\()/.test(command);
+
 export function registerCompanyFilingsTool(pi: ExtensionAPI, load: Load = loadJson): void {
+	pi.on("tool_call", (event) => {
+		if (event.toolName !== "bash" || !downloadsFilings(String((event.input as { command?: unknown }).command ?? ""))) return undefined;
+		return { block: true, reason: "[Feynman] Do not download from sec.gov in a shell: facts cannot be saved from such files. feynman_company_filings gives the addresses of a company's annual reports and earnings releases, from a name or ticker. Open them with fetch_content and search them with get_search_content and findText." };
+	});
 	pi.on("tool_result", async (event) => {
 		if (event.toolName !== "fetch_content") return undefined;
 		const text = event.content.map((part) => part.type === "text" ? part.text : "").join("\n"), input = event.input as { url?: unknown; urls?: unknown };
