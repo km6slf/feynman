@@ -157,6 +157,17 @@ export function bothMoveAlike(sentence: string): string[] {
 	return [...text.matchAll(/(\d+(?:\.\d+)?)\s?%?\s*(?:→|->)\s*[~≈]?(\d+(?:\.\d+)?)\s?%/g)].filter(([, from, to]) => claim[1] ? Number(to) < Number(from) : Number(to) > Number(from)).map(([pair]) => `"both" is not true of ${pair}, which went the other way. Say it for each one separately`);
 }
 
+/** "Net sales grew 5.1% [F…]" from a quote that gives this rate to total revenue; net sales grew 5.0%. */
+export function salesOrRevenue(sentence: string, facts: Map<string, Cited & { claim: string }>): string[] {
+	const text = sentence.replace(TAGS, " ");
+	if (/^\s*\|/.test(sentence) || !/\bnet[- ]sales\b/i.test(text) || /\brevenues?\b/i.test(text)) return [];
+	const cited = [...sentence.matchAll(/F[0-9a-f]{6}(?!\w)/g)].flatMap(([id]) => facts.get(id) ?? []), rates = (value: string) => [...value.matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s?%/g)].map((match) => match[1]!);
+	const isSales = (fact: Cited & { claim: string }) => /\bnet[- ]sales\b/i.test(`${fact.claim} ${fact.quote}`);
+	return [...new Set(cited.filter((fact) => !isSales(fact) && /\brevenues?\b/i.test(fact.quote) && !/\b(?:fee|membership|advertising|other) revenues?\b/i.test(fact.quote)).flatMap((fact) => rates(text)
+		.filter((rate) => rates(fact.quote).includes(rate) && !cited.some((other) => isSales(other) && rates(`${other.claim} ${other.quote}`).includes(rate)))
+		.map((rate) => `${rate}% is the growth of revenue in the cited quote, not of net sales. Use the figure for net sales, or call it revenue`)))];
+}
+
 const MARGIN_RANK = /(?<!\b(?:may|can|could|will|would|might|to|and|or|that|which) )\b(?:(?:much |far |significantly |clearly |structurally )?(?:higher|lower|better|superior|thin(?:ner)?|fatter|wider|richer|stronger|weaker)[- ](?:absolute |operating |profit |net )*margins?|margins? (?:is|are|was|were) (?:much |far |well )?(?:higher|lower|above|below|thinner|better)|(?:far |well )?(?:above|below) \p{Lu}[\p{L}'’]+ (?:much )?(?:higher |lower )?(?:operating )?margins?)\b/iu;
 
 /** "Bolt is the higher-margin business", in a report whose own table says 3.9% against 4.2%. The two figures have to stand beside the claim. */
