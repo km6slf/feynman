@@ -199,6 +199,28 @@ function formatSettingsLoadError(settingsPath: string, loadError?: Error): Error
 		: `Could not read Feynman settings at ${settingsPath}: ${loadError.message}. Check directory permissions and disk access. The file was not changed.`);
 }
 
+const SMALL_CONTEXT = 80_000;
+
+/**
+ * Pi keeps the last 20,000 tokens when it summarizes a conversation. A model with a small context window then gains
+ * almost nothing and summarizes again a few steps later, so it keeps a tenth of its window instead. A value the user set stays.
+ */
+export function keepLessOnSmallModels(settings: Record<string, unknown>, models: Record<string, unknown>): void {
+	const compaction = settings.compaction ?? {};
+	if (!isRecord(compaction) || compaction.keepRecentTokens !== undefined || !isRecord(models.providers)) return;
+	const overrides = compaction.modelOverrides ?? {};
+	if (!isRecord(overrides)) return;
+	let changed = false;
+	for (const [provider, entry] of Object.entries(models.providers)) for (const model of isRecord(entry) && Array.isArray(entry.models) ? entry.models : []) {
+		if (!isRecord(model) || typeof model.id !== "string" || typeof model.contextWindow !== "number" || !(model.contextWindow > 0 && model.contextWindow < SMALL_CONTEXT)) continue;
+		const key = `${provider}/${model.id}`, current = overrides[key] ?? {};
+		if (!isRecord(current) || current.keepRecentTokens !== undefined) continue;
+		overrides[key] = { ...current, keepRecentTokens: Math.floor(model.contextWindow / 10) };
+		changed = true;
+	}
+	if (changed) settings.compaction = { ...compaction, modelOverrides: overrides };
+}
+
 export async function ensureFeynmanSettings(
 	settingsPath: string, bundledSettingsPath: string, appRoot: string, defaultThinkingLevel: ThinkingLevel, authPath: string,
 ): Promise<FeynmanSettingsSnapshot> {
@@ -242,6 +264,7 @@ export async function ensureFeynmanSettings(
 				settings.subagents.defaultSubagentOnlyExtensions = feynmanSubagentExtensions(appRoot);
 			}
 		}
+		try { keepLessOnSmallModels(settings, readConfigObject(getModelsJsonPath(authPath), "models.json").value); } catch { /* No custom models, or a file that Pi reports itself. */ }
 		if (JSON.stringify(settings) !== JSON.stringify(existing)) {
 			writeFileAtomically(settingsPath, JSON.stringify(settings, null, 2) + "\n");
 		} else if (hasBom && existingFile) {
