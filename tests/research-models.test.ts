@@ -23,6 +23,7 @@ const run = async (text: string) => {
 test("researchers get the models in turn", async () => {
 	assert.deepEqual(await run(spreadResearchers(script, ["p/one", "q/two"])), [["a", "p/one"], ["b", "q/two"], ["c", "x/own"], ["d", undefined]]);
 	assert.deepEqual(await run(spreadResearchers('const r = await runs.all([{ key: "a", agent: "researcher", task: "x" }]); return r;', ["p/one", "q/two"])), [["a", "p/one"]]);
+	assert.deepEqual(await run(spreadResearchers('return await runs.all([{ agent: "researcher", task: "x" }, { agent: "researcher", task: "y" }]);', ["p/one", "q/two"])), [["unnamed-1", "p/one"], ["unnamed-2", "q/two"]]);
 	assert.equal(spreadResearchers(script, ["p/one"]), script);
 	const once = spreadResearchers(script, ["p/one", "q/two"]);
 	assert.equal(spreadResearchers(once, ["p/one", "q/two"]), once);

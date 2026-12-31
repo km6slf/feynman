@@ -10,12 +10,12 @@ const MARK = "// Researchers are spread over the models in FEYNMAN_RESEARCHER_MO
 export const researcherModels = (env: NodeJS.ProcessEnv = process.env): string[] =>
 	[...new Set((env.FEYNMAN_RESEARCHER_MODELS ?? "").split(",").map((model) => model.trim()).filter((model) => /^[\w.-]+\/[\w./:-]+$/.test(model)))];
 
-/** Gives each researcher in a workflow script its own model, in turn. A model that the script names itself stays. */
+/** Gives each researcher in a workflow script its own model, in turn. A model that the script names itself stays, and a missing key, which would stop the whole workflow, is filled in. */
 export function spreadResearchers(script: string, models: string[]): string {
 	if (models.length < 2 || script.includes(MARK) || !/\bruns\.all\s*\(/.test(script)) return script;
 	return `${MARK}
-let researcherCount = 0;
-const allRuns = (items) => runs.all(items.map((item) => item.agent === "researcher" && !item.model ? { ...item, model: ${JSON.stringify(models)}[researcherCount++ % ${models.length}] } : item));
+let researcherCount = 0, unnamed = 0;
+const allRuns = (items) => runs.all(items.map((item) => ({ ...item, key: item.key ?? "unnamed-" + ++unnamed, ...(item.agent === "researcher" && !item.model ? { model: ${JSON.stringify(models)}[researcherCount++ % ${models.length}] } : {}) })));
 ${script.replace(/\bruns\.all\s*\(/g, "allRuns(")}`;
 }
 
