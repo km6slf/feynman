@@ -928,6 +928,7 @@ test("a count from a table in thousands keeps its scale", () => {
 	assert.equal(lostScale("Paid members 81,000 (2025) → 84,100 (2026) [F0dbd67].", facts).length, 2);
 	assert.deepEqual(lostScale("Paid members 81,000 thousand → 84,100 thousand [F0dbd67].", facts), []);
 	assert.deepEqual(lostScale("Paid members rose to 84.1 million [F0dbd67].", facts), []);
+	assert.equal(lostScale("Paid members 84,100k; others 81,000 [F0dbd67].", facts).length, 1, "the unit of one part does not cover the next");
 	assert.deepEqual(lostScale("| Members | 84,100 [F0dbd67] |", facts, "| Item | 2026 (in thousands) |"), []);
 	assert.equal(lostScale("Net sales were $297,247 in 2026 [F0dbd68].", facts).length, 1);
 	assert.deepEqual(lostScale("It runs 10,955 stores [F0dbd68].", facts), []);

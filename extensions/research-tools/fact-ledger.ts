@@ -226,15 +226,17 @@ const SCALE_WORD: Record<string, string> = { k: "thousand", m: "million", b: "bi
  * Counts are checked only against tables in thousands: a table of amounts in millions also lists plain counts, such as stores.
  */
 export function lostScale(sentence: string, facts: Map<string, Fact>, header = ""): string[] {
-	const items = quantities(sentence), text = `${header} ${sentence}`.replace(/\[[^\]]*\]/g, " ");
-	return [...new Set(tagsIn(sentence))].flatMap((id) => {
+	// "84,100k members; Executive members 42,300": the unit of one part does not cover the next. A table row keeps the unit of its first cell.
+	const parts = /^\s*\|/.test(sentence) ? [sentence] : sentence.split(/;\s/);
+	return parts.flatMap((part) => [...new Set(tagsIn(sentence))].flatMap((id) => {
+		const items = quantities(part), text = `${header} ${part}`.replace(/\[[^\]]*\]/g, " ");
 		const fact = facts.get(id), word = SCALE_WORD[fact?.scale ?? ""];
 		if (!fact || !word || items.some((item) => item.unit === fact.scale) || new RegExp(`\\b${word}s?\\b|\\$\\s?${fact.scale}\\b|\\(000`, "i").test(text)) return [];
 		const bare = quantities(fact.quote).filter((item) => !item.unit);
 		return items.filter((item) => !item.unit && /\d,\d{3}/.test(item.text) && (item.currency || fact.scale === "k") && bare.some((other) => other.value === item.value)
 			&& !new RegExp(`[÷×*/]\\s*\\(?${item.text.replace(/[$]/g, "\\$&")}|${item.text.replace(/[$]/g, "\\$&")}\\)?\\s*[÷×*/]`).test(sentence))
 			.map((item) => `the source gives ${item.text} in ${word}s. Write "${item.text} ${word}", or the full amount`);
-	}).filter((message, index, all) => all.indexOf(message) === index);
+	})).filter((message, index, all) => all.indexOf(message) === index);
 }
 
 export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
