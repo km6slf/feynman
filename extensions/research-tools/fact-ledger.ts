@@ -14,6 +14,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, wrongMultiples, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
+import { shortLedger } from "./ledger-view.js";
 import { thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
@@ -523,6 +524,11 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 	const corrects = new Set<string>();
 	const texts = registerSourceCapture(pi), built = new Map<string, string>(), heldFor = new Map<string, { reviews: number; last: string }>();
 	let lookups = 0;
+	pi.on("tool_result", (event) => {
+		if (!/^(?:bash|read)$/.test(event.toolName)) return undefined;
+		const content = event.content.map((part) => part.type === "text" ? { ...part, text: shortLedger(part.text) ?? part.text } : part);
+		return content.some((part, index) => part.type === "text" && part.text !== (event.content[index] as { text?: string }).text) ? { content } : undefined;
+	});
 	const isLookup = (name: string) => /^(?:web_search|fetch_content|get_search_content)$/.test(name);
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	let ownNotes: string | undefined, looked = 0;
