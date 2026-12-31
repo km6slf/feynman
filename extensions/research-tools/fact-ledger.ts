@@ -527,7 +527,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		return { block: true, reason: `[Feynman] ${lookups} lookups without a change to ${openText.path}. First correct the text with what you have: figures, fact IDs and claims that the sources do not support. Then this lookup works again.` };
 	});
 	pi.on("tool_result", async (event) => {
-		if (!isLookup(event.toolName) || !openText) return undefined;
+		if (!openText) return undefined;
+		// Searches through files that were already downloaded are lookups too, but a command is never blocked.
+		const command = event.toolName === "bash" ? String((event.input as { command?: unknown })?.command ?? "") : "";
+		if (!isLookup(event.toolName) && !(/\b(?:grep|rg|cat|head|tail)\b|\bsed -n\b/.test(command) && !command.includes(basename(openText.path)))) return undefined;
 		const { path, text } = openText, now = await readFile(path, "utf8").catch(() => text);
 		if (now !== text) { openText = { path, text: now }; lookups = 0; corrects.add(path); return undefined; }
 		if (!corrects.has(path)) return undefined;
@@ -654,8 +657,10 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
 			// The draft stays as it is: the verifier corrects its copy.
 			const working = at(ctx?.cwd, params.path).replace(/-draft\.md$/, "-cited.md");
+			const before = openText;
 			openText = ok ? undefined : { path: working, text: working === at(ctx?.cwd, params.path) ? markdown : await readFile(working, "utf8").catch(() => markdown) };
-			lookups = 0;
+			// Checking the same text again is no correction.
+			if (!before || !openText || before.path !== openText.path || before.text !== openText.text) lookups = 0;
 			// Only the verifier starts from the draft.
 			if (working !== at(ctx?.cwd, params.path)) corrects.add(working);
 			if (markdown.search(FACT_TAG) >= 0) withIds.set(at(ctx?.cwd, params.path), markdown);

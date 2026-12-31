@@ -633,7 +633,14 @@ test("the tools save, refuse to write a report with an unsupported figure, then 
 	assert.equal(await blocked(), 0);
 	await lookUp(6);
 	assert.equal(await blocked(), 1);
+	await run("feynman_fact_check", { path: "d.md", ledger });
+	assert.equal(await blocked(), 1, "another check of the same text is no correction");
 	writeFileSync(join(dir, "d.md"), "It reaches 96.4 per cent.\n");
+	assert.equal(await blocked(), 0);
+	await lookUp(1);
+	for (let at = 0; at < 12; at++) await hook({ toolName: "bash", input: { command: "grep -n revenue filing.txt" }, content: [] });
+	assert.equal(await blocked(), 1, "searches in downloaded files count");
+	writeFileSync(join(dir, "d.md"), "It reaches 96.4 per  cent.\n");
 	assert.equal(await blocked(), 0);
 	const result = await run("feynman_fact_save", { ledger, facts: [{ claim: "Oracle@N reaches 96.4%", quote: oracle, source: PAPER }, { claim: "It reaches 99.1%", quote: oracle, source: PAPER }] });
 	const [saved] = result.saved as { id: string }[];
