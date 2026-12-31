@@ -493,6 +493,7 @@ test("a written formula is repeated as it stands", () => {
 test("an abbreviation does not end a sentence", () => {
 	assert.equal(sentences("Guidance: adj. EPS $2.75, incl. VIZIO, vs. Costco [F1a2b3c].").length, 1);
 	assert.equal(sentences("Sales rose 5%. Margins fell.").length, 2);
+	assert.equal(sentences("With fuel it was 4.5% [F1a2b3c]. 10-K calendar comps: 4.3% [F4d5e6f]. e-commerce rose 9%.").length, 3);
 });
 
 test("a quote may end at a number that another number follows, but not inside one", () => {

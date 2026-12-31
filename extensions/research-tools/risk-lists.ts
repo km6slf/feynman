@@ -19,6 +19,9 @@ export function thinRiskLists(markdown: string): ThinList[] {
 		if (heading) { inRisks = /\brisks?\b/i.test(heading[1]!); continue; }
 		const text = raw.replace(/\*+/g, "").replace(/\[[^\]]*\]/g, "");
 		const start = inRisks ? /^\s*(?:[-•]|\d+\.)?\s*(\p{Lu}[\p{L}\d&.'’-]+)[^(:]{0,40}\((?:FY|fiscal (?:year )?)\s?(\d{2,4})\b[^)]{0,80}\)[^:]{0,20}:/iu.exec(text) : null;
+		// "FY2025 10-K repeats the omnichannel risk." at the end of the line is a list of its own, unless it only adds to the first.
+		const other = start ? /(?<=[.;]\s+)(?:The )?(?:FY|fiscal (?:year )?)\s?(\d{2,4})(?:'s|’s)?\s+(?:10-K|annual report|filing)\b(?![^.;]{0,40}\b(?:adds?|also|same|all|identical|unchanged)\b)[^.]*/iu.exec(text) : null;
+		if (start && other && Number(other[1]) % 100 !== Number(start[2]) % 100) lists.push({ line: index + 1, text: other[0].trim(), company: start[1]!, year: Number(other[1]) % 100, subjects: Object.keys(SUBJECTS).filter((name) => SUBJECTS[name]!.test(other[0])) });
 		if (start) lists.push({ line: index + 1, text: raw.trim(), company: start[1]!, year: Number(start[2]) % 100, subjects: Object.keys(SUBJECTS).filter((name) => SUBJECTS[name]!.test(text)) });
 	}
 	return lists.flatMap((list) => lists.filter((other) => other.company === list.company && other.year !== list.year).flatMap((other) => {

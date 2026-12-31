@@ -218,7 +218,7 @@ const tagsIn = (text: string): string[] => [...text.matchAll(FACT_TAG)].flatMap(
 /** Splits prose into sentences and keeps a tag that follows the full stop with its sentence. */
 export function sentences(line: string): string[] {
 	if (/^\s*\|/.test(line)) return [line];
-	const parts = line.split(/(?<!\b(?:adj|approx|avg|cf|corp|e\.g|est|excl|i\.e|inc|incl|vs)\.)(?<=[.!?][)"”*_]*(?:\s?\[F[^\]]*\])*)\s+(?=[\p{Lu}"“(*_[])/u);
+	const parts = line.split(/(?<!\b(?:adj|approx|avg|cf|corp|e\.g|est|excl|i\.e|inc|incl|vs)\.)(?<=[.!?][)"”*_]*(?:\s?\[F[^\]]*\])*)\s+(?=[\p{Lu}"“(*_[]|10-[KQ]\b)|(?<=\[F[0-9a-f]{6}[^\]]*\]\)?\.)\s+/u);
 	return parts.reduce<string[]>((all, part) => {
 		const lead = /^(?:\[F[^\]]*\]\s*|\((?:not checked|our |unverified)[^)]*\)[.\s]*)+/i.exec(part)?.[0] ?? "";
 		if (lead && all.length) all[all.length - 1] += ` ${lead.trim()}`;

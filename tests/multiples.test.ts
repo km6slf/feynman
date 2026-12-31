@@ -71,6 +71,6 @@ test("\"our calc\" is read as a calculation", () => {
 });
 
 test("a placeholder for a fact is an editing note", () => {
-	for (const text of ["Brand quality is essential [pending fact].", "Pandemics are named [pending fact or removal].", "No counts are disclosed (searched for \"member\" — pending)."]) assert.equal(editingNotes(text).length, 1, text);
+	for (const text of ["Brand quality is essential [pending fact].", "Pandemics are named [pending fact or removal].", "Nut grew 4.7% [passage].", "No counts are disclosed (searched for \"member\" — pending)."]) assert.equal(editingNotes(text).length, 1, text);
 	assert.deepEqual(editingNotes("Litigation is pending in two courts."), []);
 });

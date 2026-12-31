@@ -21,6 +21,12 @@ test("similar lists, other companies and other sections are left alone", () => {
 	assert.deepEqual(thinRiskLists(report("- Bolt (FY2026 10-K): suppliers").replace("## Main risks", "## Sales")), []);
 });
 
+test("the other year's risks can stand at the end of the same line", () => {
+	const both = (rest: string) => `## Risks\nBolt (FY2026 10-K, Item 1A): competition [F1a2b3c]; suppliers; cyberattacks; litigation. ${rest}`;
+	assert.match(thinRiskLists(both("FY2025 10-K repeats omnichannel/technology-investment risk [Faaaaaa]."))[0]!.conflict, /leave out competition, cyberattacks/);
+	for (const rest of ["FY2025 10-K adds pandemics [Faaaaaa].", "FY2025 10-K has the same headings [Faaaaaa].", "FY2025 10-K names competition, suppliers and cyberattacks [Faaaaaa]."]) assert.deepEqual(thinRiskLists(both(rest)), [], rest);
+});
+
 test("an instruction between agents is not report text", () => {
 	assert.equal(editingNotes("The growth is not stated — do not extrapolate.").length, 1);
 	assert.deepEqual(editingNotes("Readers should not extrapolate this trend."), []);
