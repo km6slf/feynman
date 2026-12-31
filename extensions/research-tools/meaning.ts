@@ -263,7 +263,7 @@ export function mixedMeasures(sentence: string, facts: Iterable<Cited>): string[
 	return [...found];
 }
 
-const SALES_MEASURE = /\b(?:(net sales)|((?:total |consolidated )?revenues?)|comp(?:arable)?s?\b|(?:membership|advertising|other)(?: fees?)?(?: revenues?| income)?|e-?commerce|digital|operating|income|margins?|earnings|profit)\b/gi;
+const SALES_MEASURE = /\b(?:(net sales)|((?:total |consolidated )?revenues?)|comp(?:arable)?s?\b|(?:membership|advertising|other)(?: fees?)?(?: revenues?| income)?|e-?commerce|digital(?:ly)?|operating|income|margins?|earnings|profit)\b/gi;
 const CITED_GROWTH = /([+−-]?\d+(?:\.\d+)?)\s?%\s*\[(F[0-9a-f]{6})\]/g;
 
 /** Growth named as net sales whose fact states only the growth of revenue, or the other way round: the two differ by fees and other income. */

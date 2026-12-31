@@ -236,6 +236,12 @@ type Problem = { names?: string[]; conflicts?: string[]; columns?: string; line:
 const STATED_NOTE = "Your own sources state these amounts about what the draft calls not disclosed. Where a passage answers it, save it as a fact from that source and replace the claim everywhere, also in the summary, the tables and the open questions. Passages about something else need no action.";
 export type DraftCheck = { problems: { unknownFacts: Problem[]; figuresWithoutFact: Problem[]; figuresNotInFact: Problem[]; wrongCalculations: Problem[]; calculationsNotReproduced: Problem[]; claimsOfAbsence: Problem[]; exclusiveClaims: Problem[]; swappedLabels: Problem[]; wrongSubjects: Problem[]; wrongMeanings: Problem[] }; /** Every claim that something is missing, also those whose searches were run. */ absences: string[]; labelled: Problem[]; recalculated: Problem[]; untagged: Problem[]; used: string[]; blocking: number };
 
+/** "−3 bps" beside a fact that states 11.09% and 11.12%. */
+function pointsApart(figure: string, known: Quantity[]): boolean {
+	const [stated] = quantities(figure), rates = known.filter((item) => item.unit === "%").map((item) => Number(item.value));
+	return stated?.unit === "bp" && rates.some((a) => rates.some((b) => Math.abs((a - b) * 100 - Number(stated.value)) < 0.5 * 10 ** -(stated.value.split(".")[1]?.length ?? 0)));
+}
+
 const SCALE_WORD: Record<string, string> = { k: "thousand", m: "million", b: "billion" };
 
 /**
@@ -305,7 +311,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				// In calculations a scaled amount replaces the bare one; per-share amounts keep both readings.
 				const inputs = ids.flatMap((id) => { const own = claimed.get(id)?.length ? claimed.get(id)! : quantities(facts.get(id)?.quote ?? ""); return own.flatMap((item) => { const scaled = withScale([item], facts.get(id)?.scale); return scaled.length && !item.value.includes(".") ? scaled : [item, ...scaled]; }); });
 				const open = stated.filter((item) => missing.includes(item.text) && !restates(item, sentence, inputs));
-				if (open.length) recalculated.push({ ...row, ids, calculations: open.map((item) => recalculate(item, inputs, sentence, stated)) });
+				if (open.length) recalculated.push({ ...row, ids, calculations: open.map((item) => recalculate(item, inputs, sentence, stated, ids.flatMap((id) => { const quote = quantities(facts.get(id)?.quote ?? ""); const scale = facts.get(id)?.scale; return scale ? [...quote.filter((item) => item.unit), ...withScale(quote, scale)] : quote; }))) });
 				continue;
 			}
 			if (OPEN_LABEL.test(sentence)) { if (missing.length || !ids.length) labelled.push({ ...row, ...(missing.length ? { figures: missing } : {}) }); continue; }
@@ -333,8 +339,15 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		return found.length ? [{ ...row, calculations: found }] : [];
 	});
 	for (const { line, text, figure, working } of wrongTotals(markdown)) wrongCalculations.push({ line, text: text.slice(0, 300), calculations: [{ figure, status: "wrong", working }] });
+	// A result that code repeated from a formula may be used again beside one of the facts it came from.
+	const right = recalculated.flatMap(({ calculations, ids }) => calculations!.filter(({ status, working }) => status === "matches" && working).map(({ figure }) => ({ figure, ids })));
+	const repeats = (figure: string, ids: string[] = []) => right.some((item) => item.figure === figure && !wrong.has(figure) && item.ids?.some((id) => ids.includes(id)));
+	for (const row of figuresNotInFact.splice(0)) {
+		const figures = row.figures?.filter((figure) => !repeats(figure, row.ids) && !pointsApart(figure, row.ids?.flatMap((id) => quoted.get(id) ?? []) ?? []));
+		if (figures?.length) figuresNotInFact.push({ ...row, figures });
+	}
 	const calculationsNotReproduced = recalculated.flatMap(({ calculations, ...row }) => {
-		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
+		const open = calculations!.filter(({ figure, status }) => status === "not reproduced" && !wrong.has(figure) && !repeats(figure, row.ids)).map(({ figure, closest }) => (closest ? `${figure} (closest: ${closest})` : figure));
 		return open.length && !unrepeated.has(row.line) ? [{ ...row, figures: open }] : [];
 	});
 	return { absences, problems: { unknownFacts, figuresWithoutFact, figuresNotInFact, wrongCalculations, calculationsNotReproduced, claimsOfAbsence, exclusiveClaims, swappedLabels: swapped, wrongSubjects, wrongMeanings }, recalculated, labelled, untagged, used: [...used].filter((id) => facts.has(id)), blocking: unknownFacts.length + figuresWithoutFact.length + figuresNotInFact.length + wrongCalculations.length + calculationsNotReproduced.length + claimsOfAbsence.length + exclusiveClaims.length + swapped.length + wrongSubjects.length + wrongMeanings.length };

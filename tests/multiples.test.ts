@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { checkDraft, type Fact } from "../extensions/research-tools/fact-ledger.js";
 import { editingNotes, leadWithoutRates, wrongMultiples } from "../extensions/research-tools/meaning.js";
 
 test("more than doubled has to be more than twice as much", () => {
@@ -21,4 +22,22 @@ test("a reminder to save a figure is not report text", () => {
 	assert.equal(editingNotes("Net sales were $5M (+5%) [TO BE SAVED] vs $4M.").length, 1);
 	assert.equal(editingNotes("It is paid [TO BE SAVED — F8b4afb states the accrual].").length, 1);
 	assert.deepEqual(editingNotes("The stores (to be opened in 2027) are large."), []);
+});
+
+test("right results are not reported as unsupported", () => {
+	const fact = (id: string, claim: string, quote = claim, scale?: string) => [id, { id, claim, quote, source: "https://bolt.example/10-k", title: "Report", kind: "official filing", ...(scale ? { scale } : {}) } as Fact] as const;
+	const facts = new Map([
+		fact("Faaaaa1", "Bolt's net sales grew 10.1% to $297.2 billion"), fact("Faaaaa2", "Nut's net sales grew 4.7% to $706.4 billion"),
+		fact("Faaaaa3", "Net sales were $269,912 million", "Net sales $ 269,912 Membership fees 5,323 Total revenue 275,235", "m"), fact("Faaaaa4", "Operating income was $10,383 million", "Operating income 10,383", "m"),
+		fact("Faaaaa5", "The gross margin was 11.09%, against 11.12% a year before"), fact("Faaaaa6", "Fees were $4.4 billion, from $3.8 billion"),
+	]);
+	const open = (text: string) => { const { problems } = checkDraft(text, facts, new Set()); return problems.calculationsNotReproduced.length + problems.wrongCalculations.length + problems.figuresNotInFact.length; };
+	assert.equal(open("Bolt grew 2.1× as fast (our calculation from [Faaaaa1], [Faaaaa2]: 10.1 ÷ 4.7)."), 0);
+	assert.equal(open("Bolt grew 2.6× as fast (our calculation from [Faaaaa1], [Faaaaa2]: 10.1 ÷ 4.7)."), 1);
+	assert.equal(open("The margin was 3.77% (our calculation from [Faaaaa3], [Faaaaa4]: 10,383 ÷ 275,235)."), 0, "the revenue stands only in the quote");
+	assert.equal(open("The margin was 3.97% (our calculation from [Faaaaa3], [Faaaaa4]: 10,383 ÷ 275,235)."), 1);
+	assert.equal(open("The gross margin was 11.09%, down 3 bps [Faaaaa5]."), 0);
+	assert.equal(open("The gross margin was 11.09%, down 5 bps [Faaaaa5]."), 1);
+	assert.equal(open("Fees grew 15.8% (our calculation from [Faaaaa6]: 4.4 ÷ 3.8 − 1).\n\nThe growth of 15.8% is high [Faaaaa6]."), 0, "a repeated result");
+	assert.equal(open("The growth of 15.8% is high [Faaaaa6]."), 1);
 });

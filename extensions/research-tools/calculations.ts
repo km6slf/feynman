@@ -30,6 +30,8 @@ function operand(value: string, unit: string, inputs: Quantity[]): number | unde
 		const near = amounts.filter((item) => Math.abs(item - number * scale) <= (precise ? 0.5001 * step * scale : 0)).sort((a, b) => Math.abs(a - number * scale) - Math.abs(b - number * scale));
 		if (near.length) return near[0];
 	}
+	// "10.1 ÷ 4.7" for two growth rates, written without their signs.
+	if (!unit && value.includes(".") && inputs.some((item) => item.unit === "%" && Number(item.value) === number)) return number / 100;
 	return undefined;
 }
 
@@ -123,14 +125,15 @@ export function formulas(sentence: string, inputs: Quantity[]): Formula[] {
  * Repeats a stated ratio, growth rate, difference or sum from the figures of the cited facts.
  * "wrong" means that one of them gives almost the stated number, so it was miscalculated or misrounded.
  * A formula written in the sentence decides. Without one, two figures that the sentence shows are
- * accepted. With neither, and with many amounts to choose from, a pair
+ * accepted. `quoted` holds the figures of the quotes, for formulas only. With neither, and with many amounts to choose from, a pair
  * that gives the number may be a coincidence, so it is only offered as `closest`.
  */
-export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "", shown: Quantity[] = []): Calculation {
+export function recalculate(stated: Quantity, inputs: Quantity[], sentence = "", shown: Quantity[] = [], quoted: Quantity[] = []): Calculation {
 	const scale = SCALES[stated.unit] ?? 1;
 	const step = scale * 10 ** -(stated.value.split(".")[1]?.length ?? 0), target = Number(stated.value) * scale;
 	const decimals = Math.max(0, Math.round(-Math.log10(step / scale)));
-	const written = formulas(sentence, inputs).flatMap(({ text, result, states, unknown }) => {
+	// A formula names its figures, so one that only the quotes state is no coincidence.
+	const written = formulas(sentence, [...inputs, ...quoted]).flatMap(({ text, result, states, unknown }) => {
 		if (result === undefined) return states === stated.value ? [{ text, unknown, off: Infinity, value: NaN, states: true }] : [];
 		const readings = stated.unit === "%" ? [result * 100, (result - 1) * 100, result] : stated.unit === "bp" ? [result * 1e4] : stated.unit || stated.currency ? [result] : [result, result * 100, ...(Number(states) === Number(stated.value) ? [result / 1e3, result / 1e6, result / 1e9] : [])];
 		return readings.map((value) => ({ text, unknown, off: Math.abs(Math.abs(value) - target) / step, value: Math.abs(value), states: Number(states) === Number(stated.value) }));
