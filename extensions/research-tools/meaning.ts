@@ -79,7 +79,7 @@ export const textOfLedger = (facts: Map<string, Cited>): string => plain([...fac
 
 // "Improved" is left out: a lower error rate is an improvement.
 const UP = "accelerat(?:ed|es|ing)|ros(?:e)|ris(?:es|ing)|increas(?:ed|es|ing)|climb(?:ed|s|ing)|grew|widen(?:ed|s|ing)|expand(?:ed|s|ing)|ticked up|edged up";
-const DOWN = "slow(?:ed|s|ing)|decelerat(?:ed|es|ing)|declin(?:ed|es|ing)|fell|fall(?:s|ing)|decreas(?:ed|es|ing)|slipp(?:ed|ing)|slips|dropp(?:ed|ing)|drops|shr(?:ank|inks|inking)|narrow(?:ed|s|ing)|ticked down|edged down";
+const DOWN = "compress(?:ed|es|ing)|fad(?:ed|es|ing)|slow(?:ed|s|ing)|decelerat(?:ed|es|ing)|declin(?:ed|es|ing)|fell|fall(?:s|ing)|decreas(?:ed|es|ing)|slipp(?:ed|ing)|slips|dropp(?:ed|ing)|drops|shr(?:ank|inks|inking)|narrow(?:ed|s|ing)|ticked down|edged down";
 const PAIR = /([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)\s?(%|pp|[BMK]\b|billion|million)?\s*(?:→|->|⟶)\s*([+−-]?)\$?(\d[\d,]*(?:\.\d+)?)/g;
 
 // "+8% FY2026 vs +6% FY2025", "4.3% in fiscal 2026, compared with 4.8% in fiscal 2025".
@@ -266,12 +266,30 @@ const LAST_AMOUNT = /[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?(?
 function wrongSizes(sentence: string): string[] {
 	if (/^\s*\|/.test(sentence)) return [];
 	const parts = sentence.split(";");
-	return parts.slice(1).flatMap((part, index) => {
+	// "Fees ($5.3B → $5.9B) and, at Nut, only as a smaller line ($6.45B → $6.75B)"
+	const within = parts.flatMap((part) => {
+		const size = /\ba (?:much |far )?(smaller|larger|bigger)\s(?!(?:share|part|portion|percentage|fraction|proportion)\b)/i.exec(part);
+		if (!size) return [];
+		const before = [...part.slice(0, size.index).matchAll(/[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?/gi)].at(-1);
+		const after = /^[^$€£]*?[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?(?:\s*(?:→|to)\s*~?[$€£](\d[\d,]*(?:\.\d+)?)\s?([BMK]\b|billion|million)?)?/i.exec(part.slice(size.index));
+		if (!before || !after || (after[4] ?? after[2])?.[0]?.toUpperCase() !== before[2]?.[0]?.toUpperCase()) return [];
+		const [mine, theirs] = [after[3] ?? after[1]!, before[1]!].map((amount) => Number(amount.replace(/,/g, ""))) as [number, number];
+		return (/smaller/i.test(size[1]!) ? mine > theirs : mine < theirs) ? [`"${size[1]}" with ${mine} against ${theirs}`] : [];
+	});
+	return [...within, ...parts.slice(1).flatMap((part, index) => {
 		const size = SIZE.exec(part), own = size && LAST_AMOUNT.exec(part.slice(size.index)), other = LAST_AMOUNT.exec(parts[index]!);
 		if (!size || !own || !other || own[2]?.[0]?.toUpperCase() !== other[2]?.[0]?.toUpperCase()) return [];
 		const [mine, theirs] = [own, other].map((amount) => Number(amount![1]!.replace(/,/g, ""))) as [number, number];
 		return (/smaller|lower/i.test(size[1]!) ? mine > theirs : mine < theirs) ? [`"${size[1]}" with ${own[0].trim()} against ${other[0].trim()}`] : [];
-	});
+	})];
+}
+
+/** "Comparable sales are fading (4.8% → 4.3%)": with fuel. Without it they rose from 4.5% to 4.6%, which the report left out. */
+export function fuelLeftOut(sentence: string, facts: Map<string, Cited>): string[] {
+	const text = sentence.replace(TAGS, ""), claim = /\b(?:fad(?:ed|es|ing)|slow(?:ed|s|ing)|decelerat\w+|weaken\w*|cool(?:ed|s|ing)|soften\w*)\b/i.exec(text)?.[0];
+	if (!claim || !/\bcomp(?:s\b|arable)/i.test(text) || /\b(?:fuel|gas(?:oline)?|adjusted)\b/i.test(text)) return [];
+	const both = [...facts.values()].some((fact) => /\bcomp(?:s\b|arable)/i.test(`${fact.claim} ${fact.quote}`) && /\b(?:fuel|gas(?:oline)?)\b/i.test(`${fact.quote} ${fact.context ?? ""}`));
+	return both ? [`"${claim}" about comparable sales does not say whether fuel is included, and the sources give both. Fuel prices can turn the direction round. Look up the full-year rates without fuel for both years, give them beside the claim, and change it if they do not support it`] : [];
 }
 
 /** "(release basis, Q4, ex-fuel, 52/53-wk)": a quarter has 12 to 17 weeks, so one of the two labels is wrong. */
