@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { wrongDivisions } from "../extensions/research-tools/calculations.js";
 import { foreignInList } from "../extensions/research-tools/list-subjects.js";
-import { decliningButPositive, mixedShareFacts, risksNotNamed, serviceNotInFact } from "../extensions/research-tools/meaning.js";
+import { decliningButPositive, editingNotes, mixedShareFacts, risksNotNamed, serviceNotInFact } from "../extensions/research-tools/meaning.js";
 
 const facts = new Map<string, { source: string; title?: string }>([["Faaaaaa", { source: "https://sec.example/1", title: "Bolt Annual Report" }], ["Fbbbbbb", { source: "https://sec.example/2", title: "Nut Annual Report" }]]);
 
@@ -44,4 +44,9 @@ test("the risks of the other year have to be named", () => {
 	assert.equal(risksNotNamed("Bolt (FY2026 10-K Item 1A; FY2025 largely parallel) [Faaaaaa]:").length, 1);
 	assert.equal(risksNotNamed("Risks: tariffs [Faaaaaa]. FY2025 carries the same four categories (Strategic, Operational).").length, 1);
 	assert.deepEqual(risksNotNamed("FY2025 sales were largely similar."), []);
+});
+
+test("the ledger and the notes are not known to the reader", () => {
+	for (const text of ["Sales rose 6% [research note].", "Online sales [Faaaaaa, auto-saved strategic risk] matter.", "The figure was reported in the research notes but is not in the fact ledger.", "Figures are noted in the research file."]) assert.ok(editingNotes(text).length, text);
+	for (const text of ["Bolt invests in research and files patents.", "The company files its ledger with the court."]) assert.deepEqual(editingNotes(text), [], text);
 });
