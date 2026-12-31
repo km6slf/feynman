@@ -6,7 +6,7 @@ export const QUESTION_HEADING = "## The user's question, word for word";
 const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const SEVERAL = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:most|recent|latest|last|past|previous|full|complete|completed|consecutive|fiscal|financial|calendar)\s+){1,5}(years?|quarters?)\b|\b(?:last|past|previous|latest)\s+(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10)\s+(?:(?:full|complete|completed|consecutive|fiscal|financial|calendar)\s+){0,3}(years?|quarters?)\b/i;
 /** Only when the clause that ends in "if available" is about a period: "FY2025 figures if available", not "FY2025 sales, by region if available". */
-const OPTIONAL = /\b(?:FY\s?\d{2,4}|(?:19|20)\d\d|Q[1-4]|(?:prior|previous|earlier)[- ](?:fiscal )?(?:years?|quarters?))\b[^.,;:()—]{0,60}\bif (?:(?:(?:easily|readily|also|otherwise)\s+)?available|(?:it is |they are )?(?:easy|convenient))\b/i;
+const OPTIONAL = /\b(?:FY\s?\d{2,4}|(?:19|20)\d\d|Q[1-4]|(?:prior|previous|earlier)[- ](?:fiscal )?(?:years?|quarters?))\b[^.,;:()—]{0,60}\b(?:(?:if|where) (?:(?:(?:easily|readily|also|otherwise)\s+)?(?:available|reported|given|stated)|(?:it is |they are )?(?:easy|convenient))|where (?:the )?(?:\w+ )?(?:releases?|filings?|reports?|sources?) (?:gives?|reports?|states?) (?:it|them))\b/i;
 /** One year where the question names several. */
 const SINGLE = /\bin (?:its|their|the|each)(?: company's)? (?:most recent|latest|last)(?: (?:full|complete|completed|fiscal|financial))* year\b/i;
 const GUESS = /\b(?:does|do) not (?:\w+ )?(?:have|charge|offer|sell|report|disclose)\b|\b(?:does|do)n't (?:have|charge|offer|sell|report|disclose)\b|\bha(?:s|ve) no\b/i;
@@ -29,6 +29,11 @@ export function planProblems(question: string, text: string): string[] {
 		const years = yearsIn(lines.join("\n"));
 		if (years.size && years.size < asked.count) problems.push(`The question asks for the ${asked.words}, but this file names only ${[...years].map((year) => `FY20${year}`).join(", ")}. Ask for every item in each of the ${asked.count} periods.`);
 	}
+	if (asked && /year/i.test(asked.words)) {
+		// "FY2026 comparable sales", "FY2026 online growth": the other year is in the introduction, and nobody looks for it.
+		const single = lines.filter((line) => /^(?:\d+[.)]|[-*•])\s/.test(line) && yearsIn(line).size === 1 && !/https?:|\b(?:prior|previous|earlier|both|each|every|versus|vs|ended|10-K|release|filing)\b/i.test(line));
+		if (single.length > 2 && new Set(single.flatMap((line) => [...yearsIn(line)])).size === 1) problems.push(`The question asks for the ${asked.words}, but these items ask for one: ${single.slice(0, 4).map((line) => `"${line.slice(0, 90)}"`).join(", ")}. Name each of the ${asked.count} periods in every item, also for growth rates and risks.`);
+	}
 	if (asked) for (const line of lines) {
 		if (/year/i.test(asked.words) && SINGLE.test(line)) problems.push(`The question asks for the ${asked.words}, but this asks for one: "${line.slice(0, 200)}". Ask for each of the ${asked.count} periods.`);
 		if (OPTIONAL.test(line)) problems.push(`A period that the question asks for is not optional: "${line.slice(0, 200)}". Ask for it, and for a statement of where it was searched when it is not found.`);
@@ -41,8 +46,9 @@ export function planProblems(question: string, text: string): string[] {
 
 /** Puts the exact question at the end of each plan and researcher brief, because other words can lose part of it. */
 export function withQuestion(question: string, brief: string, whole = false): string {
-	const own = brief.split(QUESTION_HEADING)[0]!.trimEnd();
-	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}\n`;
+	const own = brief.split(QUESTION_HEADING)[0]!.trimEnd(), asked = periodsAsked(question);
+	const periods = asked && !whole ? `\n\nThe question names ${asked.count} periods: the ${asked.words}. Every item needs its own figure for each of them, side by side: amounts, growth rates and margins. A growth rate for the earlier period is in that period's own release or annual report, so open that too. List the risks of each period's annual report.` : "";
+	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}${periods}\n`;
 }
 
 const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retrieved|looked up|fetched)\b/i;

@@ -18,6 +18,15 @@ test("a brief that drops a period or guesses an absence is reported", () => {
 	assert.match(planProblems(QUESTION, "1. FY2026 revenue\n7. Also FY2025 figures if easily available.").join("\n"), /not optional: "7\. Also FY2025/);
 	assert.match(planProblems(QUESTION, "FY2026 and FY2025 revenue\nBolt does NOT charge membership fees.").join("\n"), /before the research: "Bolt does NOT/);
 	assert.match(planProblems(QUESTION, "Revenue for each company in its most recent full fiscal year.\nFY2026, FY2027").join("\n"), /but this asks for one/);
+	assert.match(planProblems(QUESTION, "Period: FY2026, with FY2025 as prior year where reported.").join("\n"), /not optional/);
+	assert.match(planProblems(QUESTION, "FY2026 (with FY2025 as comparison where the releases give it)").join("\n"), /not optional/);
+	const half = "Years: FY2026 and FY2025.\n1. FY2026 revenue\n2. FY2026 comparable sales\n3. FY2026 fees";
+	assert.match(planProblems(QUESTION, half).join("\n"), /these items ask for one: "1\. FY2026 revenue"/);
+	assert.deepEqual(planProblems(QUESTION, half.replace("3. FY2026 fees", "3. FY2025 fees")), []);
+	assert.deepEqual(planProblems(QUESTION, half.replaceAll("FY2026 ", "FY2026 and FY2025 ")), []);
+	assert.match(withQuestion(QUESTION, "1. FY2026 revenue"), /names 2 periods: the two most recent full fiscal years\. Every item needs its own figure/);
+	assert.equal(withQuestion(QUESTION, withQuestion(QUESTION, "1. revenue")), withQuestion(QUESTION, "1. revenue"));
+	assert.doesNotMatch(withQuestion("How do solar cells age?", "1. studies"), /periods: the/);
 	assert.deepEqual(planProblems(QUESTION, "FY2026 and FY2025. Do NOT use third-party estimates."), []);
 	assert.deepEqual(planProblems(QUESTION, "FY2026 and FY2025 revenue, by segment if available\nWhich membership fees does Bolt report?"), []);
 	assert.deepEqual(planProblems("How do solar cells age?", "1. Which studies measured ageing after 2020, if available?"), []);
