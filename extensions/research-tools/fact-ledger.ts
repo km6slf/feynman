@@ -16,6 +16,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { quarterNotSaid } from "./quarter-rates.js";
 import { adjustedAsYear } from "./adjusted-years.js";
 import { asksToCompare, ownRankings, ownText, placeComparison, savedComparison } from "./comparison.js";
+import { rateOfAPart } from "./part-rows.js";
 import { describeOther, otherCompany } from "./other-company.js";
 import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears, steadierWithoutRates } from "./both-sides.js";
 import { cutOffName, onlineAgainstAll, partAsWhole, sourceOfGrowth } from "./whole-or-part.js";
@@ -164,6 +165,8 @@ export function checkFact(texts: SourceTexts, input: NewFact): { fact: Fact; not
 	if (swapped.length) return { problem: `The table's column headings contradict "${swapped.join('", "')}". The columns are: ${showColumns(columns)}. A column without the word "adjusted" holds the reported figures. Correct the claim, and the same figures in your notes.` };
 	const mixedYears = adjustedAsYear(claim, columns);
 	if (mixedYears.length) return { problem: `${mixedYears.join(". ")}. Correct the claim, and the same figures in your notes.` };
+	const part = rateOfAPart(claim, quote, withoutTags(entry.text));
+	if (part) return { problem: `${part}.` };
 	const guessed = guessedYear(claim, quote, columns);
 	if (guessed) return { problem: `The claim gives figures to the "${guessed}", but the quote does not mention it. This copy of the table lost its columns: the headings in the quote, in their order, say what the figures of each row are. Correct the claim, or open the company's own filing or release, where the columns are kept.` };
 	const rank = addedRank(claim, quote);
