@@ -14,6 +14,22 @@ export async function notedAs(cwd: string, url: string): Promise<string | undefi
 	return undefined;
 }
 
+/** Papers have several copies. The notes often give the arXiv number where they cite the source: "ReSCALE (ICAPS 2026, arXiv 2603.21162) … [21]". */
+export async function otherCopies(cwd: string, url: string): Promise<string[]> {
+	const drafts = resolve(cwd, "outputs", ".drafts"), address = url.replace(/^https?:\/\/(?:www\.)?|[/#?]+$/g, ""), copies = new Set<string>();
+	for (const name of (await readdir(drafts).catch(() => [] as string[])).filter((entry) => /-research-[\w-]+\.md$/.test(entry))) {
+		const lines = (await readFile(resolve(drafts, name), "utf8").catch(() => "")).split("\n");
+		const number = lines.map((line) => line.trim().replace(/[/>).\s]+$/, "").endsWith(address) ? /^\[?(\d+)\]?[.:)\s]/.exec(line.trim())?.[1] : undefined).find(Boolean);
+		if (!number) continue;
+		for (const line of lines.filter((text) => text.includes(`[${number}]`))) {
+			// With several papers in a line, nothing says which of them the number belongs to.
+			const ids = [...new Set([...line.matchAll(/\barxiv(?:\.org\/abs\/|[:\s]+)(\d{4}\.\d{4,5})/gi)].map((match) => match[1]!))];
+			if (ids.length === 1) copies.add(`https://arxiv.org/abs/${ids[0]}`);
+		}
+	}
+	return [...copies].slice(0, 2);
+}
+
 /** The line of the notes' source lists that has the words of a title and an address. */
 export async function noteForTitle(cwd: string, title: string): Promise<string | undefined> {
 	const drafts = resolve(cwd, "outputs", ".drafts"), wordsIn = (text: string) => text.toLowerCase().match(/[a-z]{4,}/g) ?? [], wanted = [...new Set(wordsIn(title))];
@@ -38,7 +54,7 @@ export function registerServerErrorNote(pi: ExtensionAPI): void {
 			return /\bHTTP 5\d\d\b/.test(message);
 		});
 		if (!failed.length) return undefined;
-		const lines = await Promise.all(failed.map(async (url) => { const noted = await notedAs(ctx.cwd, url); return `- ${url}${noted ? `\n  The research notes list it as: ${noted}\n  Search for that full title.` : ""}`; }));
+		const lines = await Promise.all(failed.map(async (url) => { const [noted, copies] = await Promise.all([notedAs(ctx.cwd, url), otherCopies(ctx.cwd, url)]); return `- ${url}${noted ? `\n  The research notes list it as: ${noted}\n  Search for that full title.` : ""}${copies.length ? `\n  The notes name another copy, open it now: ${copies.join(" , ")}` : ""}`; }));
 		return { content: [...event.content, { type: "text" as const, text: `[Feynman] A server error (HTTP 5xx) is a fault of the site at this moment. It says nothing about the source, so do not remove it or its findings from the text. Open the address again after your next steps:\n${lines.join("\n")}` }] };
 	});
 }
