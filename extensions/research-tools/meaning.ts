@@ -303,7 +303,7 @@ export function bareFractions(sentence: string): string[] {
 }
 
 const TELLS = "(?:discloses?|reports?|quantif(?:y|ies)|highlights?|notes?|describes?|details?|emphasi[sz]es?|stresses|identif(?:y|ies)|breaks? out|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|adds?|has|have)";
-const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\p{Lu}[\\p{L}’'-]+\\s+adds\\s[^.;]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+adds\\s|\\bwith\\s+\\p{Lu}[\\p{L}’'-]+\\s+adding\\s[^.;]*\\band\\s+\\p{Lu}[\\p{L}’'-]+\\s+\\p{Ll}+ing\\b`, "u");
+const EXCLUSIVE = new RegExp(`\\b[Bb]oth\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+additionally\\s[^.]*\\b(?:while|whereas)\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\p{Lu}[\\p{L}’'-]+\\s+adds\\s[^.;]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+adds\\s|\\bwith\\s+\\p{Lu}[\\p{L}’'-]+\\s+adding\\s[^.;]*\\band\\s+\\p{Lu}[\\p{L}’'-]+\\s+\\p{Ll}+ing\\b`, "u");
 
 /**
  * "Both name inflation; Costco flags privacy; Walmart flags AI" reads as if only Walmart named AI.
@@ -378,6 +378,12 @@ export function mixedOnlineShares(sentence: string): string[] {
 	// A third share is the figure of the same measure for the other period.
 	const shares = new Set(text.replace(/\bcomp[^.;%]*%|(?:[+−-]|increased |grew |rose )~?\d+(?:\.\d+)?\s?%/gi, "").match(/\d+(?:\.\d+)?(?=\s?%)/g));
 	return digital && online && digital !== online && shares.size < 3 && !/\bdefin|\bdifferent(?:ly)? (?:measure|metric)|not (?:directly )?comparable|\bbroader\b/i.test(text) ? [`${digital}% is the share of digital sales and ${online}% the share of e-commerce: two measures with different definitions. Give the same measure for both periods, or say that they are not comparable`] : [];
+}
+
+/** "Not disclosed in the parts read" is about the reading. The figure may stand in a part, or a report, that nobody opened. */
+export function onlyPartsRead(sentence: string): string[] {
+	const words = /\bin (?:the )?(?:parts|sections|pages|passages|excerpts) (?:we |I )?(?:read|opened|checked|reviewed|seen)\b/i.exec(sentence.replace(TAGS, ""))?.[0];
+	return words ? [`"${words}" leaves open whether the source gives the figure. Open the annual report or paper for that very year and search its full text. State the figure, or name the document that you searched completely`] : [];
 }
 
 /** "14-week basis: +4.5% (FY2025), +4.6% (FY2026)": 13 or 14 weeks are a quarter, and the figures are for whole years. */
