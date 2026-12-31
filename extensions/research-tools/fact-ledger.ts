@@ -11,6 +11,8 @@ import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page
 import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { projectQuestion } from "./figure-search.js";
+import { ledgerOfNotes, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
 import { droppedRealSources, parseSourceEntries } from "./citation-check.js";
 import { statedPart } from "./stated-part.js";
@@ -332,6 +334,12 @@ function link(source: string): string {
 
 export const savedQuantities = (facts: Map<string, Fact>): Quantity[] => [...facts.values()].flatMap((fact) => [...quantities(fact.claim), ...quantities(fact.quote)].filter((item) => !item.minor).flatMap((item) => [item, ...withScale([item], fact.scale)]));
 
+/** Whether one saved fact has all figures of a sentence. Spread over several facts they can be about something else, such as $4.4 billion of advertising. */
+export const hasFigures = (facts: Map<string, Fact>, sentence: string): boolean => {
+	const wanted = quantities(sentence).filter((item) => !item.minor);
+	return [...facts].some((entry) => !missingFrom(wanted, savedQuantities(new Map([entry]))).length);
+};
+
 /** Replaces fact IDs with numbered citations and builds Sources and the evidence file from the ledger. */
 export function renderReport(markdown: string, facts: Map<string, Fact>): { report: string; evidence: string } {
 	const saved = savedQuantities(facts);
@@ -512,6 +520,24 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 		if (!moved.length && !notes.length) return undefined;
 		if (!moved.length) return { content: [...event.content, { type: "text" as const, text: notes.join("\n") }] };
 		return { content: [...event.content, ...notes.map((text) => ({ type: "text" as const, text })), { type: "text" as const, text: `[Feynman] The finished report was not built by feynman_fact_check, so readers would not know that its check failed. It was moved to ${moved.join(", ")}. Fix the listed problems in the cited draft, or label what you cannot check, then run feynman_fact_check with output.` }] };
+	});
+	// Figures that were on the screen but not saved when a summary came are saved here, word for word, once the notes are written.
+	const offered = new Set<string>();
+	pi.on("tool_result", async (event, ctx) => {
+		if (!/^(?:bash|write|edit)$/.test(event.toolName) || event.isError) return undefined;
+		const ledger = ledgerOfNotes(ctx.cwd, JSON.stringify(event.input ?? "")), question = ledger && projectQuestion(ctx.cwd);
+		if (!ledger || !question) return undefined;
+		const pages = [...new Map(storedPageIds().flatMap((id) => storedPages(id)).filter(({ url }) => !offered.has(url) && texts.get(url).length).map((page) => [page.url, page])).values()];
+		if (!pages.length) return undefined;
+		for (const { url } of pages) offered.add(url);
+		const facts = parseLedger(await readLedger(ledger)).facts, added: Fact[] = [];
+		for (const { source, sentence } of unsavedMeasures(question, pages, (text) => hasFigures(facts, text))) {
+			const result = checkFact(texts, { claim: sentence, quote: sentence, source });
+			if ("fact" in result && !facts.has(result.fact.id)) added.push(result.fact);
+		}
+		if (!added.length) return undefined;
+		await appendFile(ledger, added.map((fact) => `${JSON.stringify(fact)}\n`).join(""));
+		return { content: [...event.content, { type: "text" as const, text: `[Feynman] The documents you opened also state these figures for the user's question, and no saved fact had them. They are now in the ledger. Add each one that answers the question to your notes with its ID, and correct any line that calls such a figure missing:\n${added.map((fact) => `- [${fact.id}] ${fact.claim} (${fact.title ?? fact.source})`).join("\n")}` }] };
 	});
 	const at = (cwd: string | undefined, path: string) => resolve(cwd ?? process.cwd(), path.replace(/^@/, ""));
 	const reply = (result: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: formatText(result) }], details: result });
