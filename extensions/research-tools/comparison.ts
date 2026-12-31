@@ -233,6 +233,11 @@ export function gaps(measures: Measure[], question: string): string[] {
 	return [...missing, ...uneven];
 }
 
+/** The figures that code worked out, with the facts behind them. A text may repeat them beside the same facts, also rounded. */
+export function workedOut(text: string): { quantity: Quantity; ids: string[] }[] {
+	return [...text.matchAll(/([$€£¥]?\d[\d.,]*(?:\s?%|\s?[A-Za-z]+)?) \(our calculation from \[([^\]]+)\]/g)].flatMap((match) => quantities(match[1]!).slice(0, 1).map((quantity) => ({ quantity, ids: match[2]!.split(", ") })));
+}
+
 /** The files of a comparison stand beside the fact ledger. */
 export const comparisonPath = (ledger: string): string => ledger.replace(/(?:-facts)?\.jsonl$/, "-comparison.json");
 

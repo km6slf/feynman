@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { asksToCompare, compare, gaps, ownRankings, ownText, placeComparison, registerComparison } from "../extensions/research-tools/comparison.js";
-import { type Fact, registerFactLedgerTools } from "../extensions/research-tools/fact-ledger.js";
+import { asksToCompare, compare, gaps, ownRankings, ownText, placeComparison, registerComparison, workedOut } from "../extensions/research-tools/comparison.js";
+import { checkDraft, type Fact, registerFactLedgerTools } from "../extensions/research-tools/fact-ledger.js";
+import { mixedOnlineShares } from "../extensions/research-tools/meaning.js";
 import { sourceKey } from "../extensions/research-tools/source-text.js";
 
 const fact = (id: string, quote: string, source: string, scale?: string): [string, Fact] => [id, { id, claim: quote, quote, source, read_as: "text", context: quote, text_sha256: "", checked_at: "", ...(scale ? { scale } : {}) }];
@@ -95,4 +96,16 @@ test("two measures under one name are refused, and a measure of one subject is n
 	assert.deepEqual(problems, []);
 	assert.match(text, /\| Operating income \| FY2025 \| – \|/);
 	assert.match(text, /- Only Bolt has figures for operating income here, so there is no ranking\. The growth was \+57\.5% in FY2026\./);
+});
+
+test("a result of the comparison may be repeated beside its facts", () => {
+	const results = workedOut(compare([SALES, INCOME], facts).text), check = (text: string) => checkDraft(text, facts, undefined, results).problems.figuresNotInFact.map(({ figures }) => figures);
+	assert.deepEqual(check("Acme net sales rose +20.0% in FY2026 [Faaaaa1]. Bolt's margin was 3.0% [Fbbbbb1, Fbbbbb2]."), []);
+	assert.equal(check("Acme net sales rose +5.0% in FY2026 [Faaaaa1].").length, 1);
+	assert.equal(mixedOnlineShares("Acme disclosed digitally-enabled sales at 11% of total net sales in FY2026 (up from ~7% e-commerce in FY2025).").length, 1);
+});
+
+test("a rounded amount is in its fact, a wrong one is not", () => {
+	const exact = new Map([fact("Feeeee1", "Net sales $ 706,413 $ 674,538", BOLT, "m")]), check = (text: string) => checkDraft(text, exact).problems.figuresNotInFact.length;
+	assert.deepEqual([check("Net sales were $706.4B [Feeeee1]."), check("Net sales were $674.5 billion [Feeeee1]."), check("Net sales were $706.5B [Feeeee1]."), check("Net sales were $706.4M [Feeeee1].")], [0, 0, 1, 1]);
 });

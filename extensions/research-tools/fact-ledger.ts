@@ -15,7 +15,7 @@ import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigur
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { quarterNotSaid } from "./quarter-rates.js";
 import { adjustedAsYear } from "./adjusted-years.js";
-import { asksToCompare, ownRankings, ownText, placeComparison, savedComparison } from "./comparison.js";
+import { asksToCompare, ownRankings, ownText, placeComparison, savedComparison, workedOut } from "./comparison.js";
 import { rateOfAPart } from "./part-rows.js";
 import { describeOther, otherCompany } from "./other-company.js";
 import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears, steadierWithoutRates } from "./both-sides.js";
@@ -282,7 +282,7 @@ export function lostScale(sentence: string, facts: Map<string, Fact>, header = "
 	})).filter((message, index, all) => all.indexOf(message) === index);
 }
 
-export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms()): DraftCheck {
+export function checkDraft(markdown: string, facts: Map<string, Fact>, searched: Set<string> = searchedTerms(), results: ReturnType<typeof workedOut> = []): DraftCheck {
 	/** The terms after "searched for", and those that no search was run for. A search for "eCommerce" also covers "eCommerce sales". */
 	const searchesNamed = (sentence: string) => {
 		const terms = [...(SEARCHED.exec(sentence)?.[1] ?? "").matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]!.trim());
@@ -366,8 +366,19 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 	// A result that code repeated from a formula may be used again beside one of the facts it came from.
 	const right = recalculated.flatMap(({ calculations, ids }) => calculations!.filter(({ status, working }) => status === "matches" && working).map(({ figure }) => ({ figure, ids })));
 	const repeats = (figure: string, ids: string[] = []) => right.some((item) => item.figure === figure && !wrong.has(figure) && item.ids?.some((id) => ids.includes(id)));
+	const fromComparison = (figure: string, ids: string[] = []) => {
+		const [stated] = quantities(figure), digits = stated?.value.split(".")[1]?.length ?? 0;
+		return stated !== undefined && results.some(({ quantity, ids: own }) => quantity.unit === stated.unit && own.every((id) => ids.includes(id)) && Math.abs(Number(quantity.value) - Number(stated.value)) <= 0.5001 * 10 ** -digits);
+	};
+	// "$706.4B" beside a fact that states $706,413 million. Two digits, such as "$4.4B", would fit too many amounts.
+	const rounded = (figure: string, ids: string[] = []) => {
+		const [stated] = quantities(figure), digits = stated?.value.split(".")[1]?.length ?? 0;
+		if (!stated || !/^[kmbt]$/.test(stated.unit) || stated.value.replace(/\D/g, "").length < 3) return false;
+		const step = amount({ ...stated, value: "1" }) * 10 ** -digits;
+		return ids.flatMap((id) => quoted.get(id) ?? []).some((item) => item.currency === stated.currency && Math.abs(amount(item) - amount(stated)) <= 0.5001 * step);
+	};
 	for (const row of figuresNotInFact.splice(0)) {
-		const figures = row.figures?.filter((figure) => !repeats(figure, row.ids) && !pointsApart(figure, row.ids?.flatMap((id) => quoted.get(id) ?? []) ?? []));
+		const figures = row.figures?.filter((figure) => !repeats(figure, row.ids) && !rounded(figure, row.ids) && !fromComparison(figure, row.ids) && !pointsApart(figure, row.ids?.flatMap((id) => quoted.get(id) ?? []) ?? []));
 		if (figures?.length) figuresNotInFact.push({ ...row, figures });
 	}
 	const calculationsNotReproduced = recalculated.flatMap(({ calculations, ...row }) => {
@@ -709,7 +720,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				if (placed !== markdown) await writeFile(at(ctx?.cwd, params.path), markdown = placed);
 			}
 			// The section that code wrote was checked when it was written.
-			const own = ownText(markdown), check = checkDraft(own, facts), rankings = compared ? ownRankings(markdown, compared) : [];
+			const own = ownText(markdown), check = checkDraft(own, facts, undefined, compared ? workedOut(compared.text) : []), rankings = compared ? ownRankings(markdown, compared) : [];
 			// Shown twice: a question can compare things that have no figures.
 			const uncompared = !compared && asksToCompare(projectQuestion(ctx?.cwd ?? process.cwd())) && (answeredShown.get("comparison") ?? 0) < 2;
 			if (uncompared) answeredShown.set("comparison", (answeredShown.get("comparison") ?? 0) + 1);

@@ -470,8 +470,8 @@ export function unsavedFigures(sentence: string): string[] {
 
 /** "Digitally-enabled sales are 11% of net sales (e-commerce was 7%)": two measures with different definitions look like one that grew. */
 export function mixedOnlineShares(sentence: string): string[] {
-	const text = sentence.replace(TAGS, ""), share = (name: string) => new RegExp(`\\b${name}[^%;]{0,70}?(\\d+(?:\\.\\d+)?)\\s?% of (?:its |total )*(?:net )?sales`, "i").exec(text)?.[1];
-	const digital = share("digital(?:ly)?[- ]\\w+"), online = share("(?:e-?commerce|online)(?! comp)");
+	const text = sentence.replace(TAGS, "").split(/;\s/).find((part) => /\bdigital/i.test(part)) ?? "", share = (name: string) => new RegExp(`\\b${name}[^%;]{0,70}?(\\d+(?:\\.\\d+)?)\\s?% of (?:its |total )*(?:net )?sales`, "i").exec(text)?.[1];
+	const digital = share("digital(?:ly)?[- ]\\w+"), before = /\bfrom (?:about |approximately |roughly )?[~≈]?(\d+(?:\.\d+)?)\s?%\s+(?:for |in |of )?(?:e-?commerce|online)(?! comp)/i.exec(text)?.[1], online = before ?? share("(?:e-?commerce|online)(?! comp)");
 	// A third share is the figure of the same measure for the other period.
 	const shares = new Set(text.replace(/\bcomp[^.;%]*%|(?:[+−-]|increased |grew |rose )~?\d+(?:\.\d+)?\s?%/gi, "").match(/\d+(?:\.\d+)?(?=\s?%)/g));
 	return digital && online && digital !== online && shares.size < 3 && !/\bdefin|\bdifferent(?:ly)? (?:measure|metric)|not (?:directly )?comparable|\bbroader\b/i.test(text) ? [`${digital}% is the share of digital sales and ${online}% the share of e-commerce: two measures with different definitions. Give the same measure for both periods, or say that they are not comparable`] : [];
