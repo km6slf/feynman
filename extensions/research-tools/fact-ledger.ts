@@ -14,6 +14,7 @@ import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, wrongMultiples, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
+import { thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
@@ -338,6 +339,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const found = calculations!.flatMap((item) => (item.status === "wrong" ? [item] : item.status === "not reproduced" && wrong.has(item.figure) ? [wrong.get(item.figure)!] : []));
 		return found.length ? [{ ...row, calculations: found }] : [];
 	});
+	for (const { line, text, conflict } of thinRiskLists(markdown)) wrongMeanings.push({ line, text: text.slice(0, 300), conflicts: [conflict] });
 	for (const { line, text, figure, working } of wrongTotals(markdown)) wrongCalculations.push({ line, text: text.slice(0, 300), calculations: [{ figure, status: "wrong", working }] });
 	// A result that code repeated from a formula may be used again beside one of the facts it came from.
 	const right = recalculated.flatMap(({ calculations, ids }) => calculations!.filter(({ status, working }) => status === "matches" && working).map(({ figure }) => ({ figure, ids })));
