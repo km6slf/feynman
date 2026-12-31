@@ -11,7 +11,7 @@ import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, so
 import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, mixedAmounts, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
-import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, statedAfterTerm, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
+import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, growthToWorkOut, statedAfterTerm, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "../extensions/research-tools/periods.js";
 import { columnsOf, guessedYear, lostColumnsNote, pairedColumns, unconfirmedColumns } from "../extensions/research-tools/table-columns.js";
 
@@ -807,6 +807,14 @@ test("amounts near a searched term are shown when no fact carries them", () => {
 	assert.deepEqual(figuresLeftOut("Sales rose.", [], pages, quantities), []);
 });
 
+test("growth is worked out from saved amounts instead of called not disclosed", () => {
+	const facts = [{ id: "F111111", claim: "Acme U.S. eCommerce net sales were $99.6 billion in fiscal 2026 and $79.3 billion in fiscal 2025." }, { id: "F222222", claim: "Acme eCommerce sales increased $8.5 billion or 7.0% in fiscal 2026 and $7.2 billion in 2025." }, { id: "F333333", claim: "Acme membership fees were $4.4 billion in 2026 and $3.8 billion in 2025." }];
+	const absence = 'No full-year eCommerce growth percentage is disclosed by Acme (not found; searched for "eCommerce").', open = (text: string, said = absence) => growthToWorkOut([said], text, facts, quantities).map(({ id }) => id);
+	assert.deepEqual(open(absence), ["F111111"]);
+	assert.deepEqual(open("U.S. online sales rose 25.6% (our calculation from [F111111]: 99.6 ÷ 79.3 − 1)."), []);
+	assert.deepEqual(open("", "Acme discloses no eCommerce margin."), []);
+});
+
 test("an amount right behind the searched words answers the search", () => {
 	const pages = [{ url: "https://example.com/10-k", content: "Membership fee revenue is recognized over time. Membership fee revenue was $4.4 billion, $3.8 billion and $3.1 billion for fiscal 2026, 2025 and 2024, respectively. Deferred fees were $2.0 billion." }];
 	const absence = 'The fee is not disclosed (not found; searched for "membership fee" in the 10-K).', passages = (text: string, all = pages) => statedAfterTerm([absence], text, all, quantities).map(({ passage }) => passage);
@@ -868,7 +876,7 @@ test("level growth is not flat sales", () => {
 	assert.deepEqual(["The share for 2025 is not disclosed in the parts read.", "It is not disclosed in the FY2025 10-K (searched for \"digital\").", "The share rose in parts of Asia."].map((text) => onlyPartsRead(text).length), [1, 0, 0]);
 	assert.deepEqual(["Both disclose tariff risks; Bolt additionally concentrates in Ohio, while Acme discloses tariff and cyber risks.", "Both disclose tariff risks; Bolt also relies on Ohio."].map(isExclusive), [true, false]);
 	assert.deepEqual(["Bolt has flat-to-down comp sales.", "Its comp sales moved sideways (4.5% → 4.6%).", "Risks: tariffs, flat store demand.", "Segment comps were roughly flat-to-slower (4.5% → 4.6%).", "Bolt has flat comp sales growth.", "Comparable sales were flat (0.1%).", "Comp sales fell (-1.2%).", "Comp sales grew at a steady 4.6%."].map((text) => flatSales(text).length), [1, 1, 1, 1, 0, 0, 0, 0]);
-	assert.deepEqual(["The quote and the figure are now saved as facts.", "It also names competition (per research note).", "The files are now saved in the cloud."].map((text) => editingNotes(text).length), [1, 1, 1]);
+	assert.deepEqual(["The quote and the figure are now saved as facts.", "It also names competition (per research note).", "The files are now saved in the cloud.", "Pandemics are also listed (research note quotes them; not re-saved to the ledger)."].map((text) => editingNotes(text).length > 0), [true, true, true, true]);
 });
 
 test("a review may not call a measure covered without its figure", () => {

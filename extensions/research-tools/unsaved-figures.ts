@@ -62,12 +62,25 @@ export function topicsOf(statement: string): string[] {
 }
 
 /** Facts about the same company that state an amount for what the statement calls not disclosed. */
-export function factsAgainst<T extends { claim: string }>(statement: string, facts: T[], read: (text: string) => Quantity[]): T[] {
+export function factsAgainst<T extends { claim: string }>(statement: string, facts: T[], read: (text: string) => Quantity[], limit = 3): T[] {
 	const topics = topicsOf(statement).filter((topic) => !/^(?:net|total|other|comparable|operating|net-sales) ?(?:sale|revenue|income)?$/.test(topic));
 	return facts.filter(({ claim }) => {
 		const subject = /^[\p{Lu}][\p{L}\d&.-]+/u.exec(claim)?.[0], said = claim.toLowerCase();
 		return subject && statement.includes(subject) && topics.some((topic) => new RegExp(`(?<![a-z])${topic}`).test(said)) && read(claim).some((item) => item.currency && /^[bmt]$/.test(item.unit));
-	}).slice(0, 3);
+	}).slice(0, limit);
+}
+
+/**
+ * "No full-year e-commerce growth is disclosed", while saved facts give the amounts of two or three years. The reader
+ * asked for the growth, and it can be worked out. A fact counts as done once the text divides its amounts.
+ */
+export function growthToWorkOut<T extends { id: string; claim: string }>(absences: string[], markdown: string, facts: T[], read: (text: string) => Quantity[]): T[] {
+	const asked = absences.filter((text) => /\bgrowth\b/i.test(text));
+	return [...new Set(asked.flatMap((text) => factsAgainst(text, facts, read, 20)))].filter(({ id, claim }) => {
+		const amounts = new Set(read(claim).filter((item) => item.currency && /^[bmt]$/.test(item.unit)).map(amount));
+		return amounts.size > 1 && !/\d\s?%|\bgrowth\b/i.test(claim) && (claim.match(/\b(?:FY\s?|fiscal (?:year )?)?20\d\d\b|\bFY\s?\d\d\b/gi) ?? []).length > 1
+			&& !new RegExp(`\\[${id}\\][^.\\n]{0,8}:[^÷\\n]{0,60}÷`).test(markdown);
+	});
 }
 
 /** Passages that state amounts for what a draft says is not disclosed. */
