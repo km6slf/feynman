@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -36,11 +36,26 @@ export function passages(page: string, terms: string[], maxChars = MAX_CHARS): {
 
 const cacheFolder = (): string => resolve(process.env.PI_WEB_ACCESS_CACHE_ROOT || getAgentDir(), "web-search-cache");
 
+/** pi-web-access deletes a page after an hour. Long research takes more, and its last checks need the first pages too. */
+const keptFolder = (cacheDir: string): string => resolve(cacheDir, "..", "opened-pages");
+const jsonFiles = (dir: string): string[] => { try { return readdirSync(dir).filter((name) => name.endsWith(".json")); } catch { return []; } };
+const isRecent = (path: string): boolean => { try { return Date.now() - statSync(path).mtimeMs < DAY; } catch { return false; } };
+
+/** Copies pages that are not kept yet, and removes copies that are older than a day. */
+export function keepPages(cacheDir = cacheFolder()): void {
+	const kept = keptFolder(cacheDir), names = jsonFiles(cacheDir).filter((name) => !existsSync(resolve(kept, name)));
+	try {
+		if (names.length) mkdirSync(kept, { recursive: true, mode: 0o700 });
+		for (const name of names) copyFileSync(resolve(cacheDir, name), resolve(kept, name));
+		for (const name of jsonFiles(kept)) if (!isRecent(resolve(kept, name))) unlinkSync(resolve(kept, name));
+	} catch { /* The copies help later checks; reading the page matters more. */ }
+}
+
 /** The complete pages behind a fetch. The tool shows the agent only parts of a long one. */
 export function storedPages(id: string | undefined, cacheDir = cacheFolder()): { url: string; title?: string; content: string }[] {
 	if (!id || !/^[\w-]+$/.test(id)) return [];
 	try {
-		return arrayValue(recordValue(JSON.parse(readFileSync(resolve(cacheDir, `${id}.json`), "utf8"))).urls).map(recordValue).flatMap(({ url, title, content, error }) =>
+		return arrayValue(recordValue(JSON.parse(readFileSync([cacheDir, keptFolder(cacheDir)].map((dir) => resolve(dir, `${id}.json`)).find((path) => existsSync(path)) ?? "", "utf8"))).urls).map(recordValue).flatMap(({ url, title, content, error }) =>
 			typeof url === "string" && typeof content === "string" && !error ? [{ url, title: stringValue(title), content }] : []);
 	} catch {
 		return [];
@@ -49,19 +64,14 @@ export function storedPages(id: string | undefined, cacheDir = cacheFolder()): {
 
 /** The pages fetched in the last day, by the id that `storedPages` takes. */
 export function storedPageIds(cacheDir = cacheFolder()): string[] {
-	try {
-		return readdirSync(cacheDir).filter((name) => name.endsWith(".json") && Date.now() - statSync(resolve(cacheDir, name)).mtimeMs < DAY).map((name) => name.slice(0, -5));
-	} catch {
-		return [];
-	}
+	return [...new Set([keptFolder(cacheDir), cacheDir].flatMap((dir) => jsonFiles(dir).filter((name) => isRecent(resolve(dir, name)))))].map((name) => name.slice(0, -5));
 }
 
 /** The raw text of all recent fetches and searches of this Feynman home, and of the page-search log. */
 export function readingRecord(cacheDir = cacheFolder(), log = searchLog()): string {
 	const read = (path: string) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
-	let names: string[] = [];
-	try { names = readdirSync(cacheDir); } catch { /* Nothing has been fetched yet. */ }
-	return [log, ...names.map((name) => resolve(cacheDir, name))].map(read).join("\n");
+	const kept = keptFolder(cacheDir), names = jsonFiles(kept);
+	return [log, ...names.map((name) => resolve(kept, name)), ...jsonFiles(cacheDir).filter((name) => !names.includes(name)).map((name) => resolve(cacheDir, name))].map(read).join("\n");
 }
 
 /**
