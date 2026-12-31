@@ -13,6 +13,7 @@ import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigur
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
 import { addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
+import { namedAnyway } from "./named-anyway.js";
 import { wrongTotals } from "./table-totals.js";
 import { ledgerOfBriefs, notesIn, unsavedMeasures } from "./unsaved-measures.js";
 import { judgmentsIn, missingReview } from "./review-gate.js";
@@ -651,7 +652,9 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 			for (const { passage } of answered) answeredShown.set(passage, (answeredShown.get(passage) ?? 0) + 1);
 			const growth = growthToWorkOut(check.absences, markdown, [...facts.values()], quantities).filter(({ id }) => (answeredShown.get(id) ?? 0) < 3);
 			for (const { id } of growth) answeredShown.set(id, (answeredShown.get(id) ?? 0) + 1);
-			const ok = check.blocking === 0 && !answered.length && !growth.length;
+			const named = namedAnyway(check.absences, opened).filter(({ passage }) => (answeredShown.get(passage) ?? 0) < 3);
+			for (const { passage } of named) answeredShown.set(passage, (answeredShown.get(passage) ?? 0) + 1);
+			const ok = check.blocking === 0 && !answered.length && !growth.length && !named.length;
 			// Work that stays in the agent's memory is lost when a long session is summarized, so the same list comes back again and again.
 			const unchanged = !ok && lastChecked.get(at(ctx?.cwd, params.path)) === markdown;
 			lastChecked.set(at(ctx?.cwd, params.path), markdown);
@@ -714,6 +717,7 @@ export function registerFactLedgerTools(pi: ExtensionAPI): void {
 				ok, ...(!ok && /-draft\.md$/.test(params.path) ? { firstStep: `If you are the verifier: run \`cp -n ${params.path} ${params.path.replace(/-draft\.md$/, "-cited.md")}\` now, before you open any source. Correct that copy after every few claims, and check it instead of the draft.` } : {}), ...(unchanged ? { textUnchanged: `${params.path} has not changed since your last check. Write your corrections into the text now, before you open another source, a few lines at a time. For each problem, a saved fact probably exists already: look in the ledger first.` } : {}), factsInLedger: facts.size, factsUsed: check.used.length, ...check.problems,
 				labelledAsUnchecked: check.labelled, claimsWithoutFact: check.untagged.slice(0, 25), claimsWithoutFactTotal: check.untagged.length,
 				...(growth.length ? { growthToWorkOut: { action: "The text says that a growth rate is not disclosed, but these facts give the amounts of several years. Work out the growth for each year that the question asks for and write the formula, for example (our calculation from [F1a2b3c]: 99.6 ÷ 79.3 − 1). Then say only that the company does not print the percentage itself.", facts: growth.map(({ id, claim }) => `[${id}] ${claim}`) } } : {}),
+				...(named.length ? { namedInSource: { action: "The text says that a company or filing does not name or list something, but the words you searched for stand in these passages about risks. If they belong to that company, save a passage with feynman_fact_save and write what the filing says about the subject and in which connection. That it has no heading of its own is not worth a sentence without that.", passages: named } } : {}),
 				...(answered.length ? { searchFoundIt: { action: "The text says that something is not disclosed or not found, but an opened source states the amount right behind the words you searched for. Save this passage with feynman_fact_save, give the figure for each period in the text, and correct every sentence and conclusion that was built on its absence.", passages: answered } } : {}),
 				...(statedInSources.length ? { statedInSources, statedInSourcesNote: STATED_NOTE } : {}),
 				...(noAnnualReport.length ? { annualReportNotOpened: { action: `${unread.length ? "Nothing was written yet. " : ""}The text says that something is not disclosed or not found, but nobody opened the annual report (such as Form 10-K) of the companies behind these releases. It gives yearly figures by segment that a release leaves out. Open it, search it for what the text calls missing, and save a fact or name that search.`, releases: noAnnualReport } } : {}),
