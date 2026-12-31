@@ -148,6 +148,22 @@ export function wrongMultiples(sentence: string): string[] {
 	});
 }
 
+const RATE_IN_BRACKETS = "\\([^()%]{0,40}?([−–-]?\\d+(?:\\.\\d+)?)\\s?%[^()]*\\)";
+const FASTER_THAN = new RegExp(`\\b(?:grew|grows|grown|growing|growth|rose|rising|increased|expanded)\\b[^.;()]{0,40}?\\b(faster|quicker|more (?:quickly|rapidly)|slower|more slowly)\\b[^.;()]{0,40}${RATE_IN_BRACKETS}[^.;()]{0,20}\\bthan\\b(?:[^;()]|\\([^()%]*\\)){0,80}?${RATE_IN_BRACKETS}`, "giu");
+const MUCH_MARGIN = /\b(?:much|far|substantially|significantly|considerably|markedly|well) (?:higher|lower|better|thinner|fatter) (?:operating )?margins?\b/i;
+
+/** "Bolt grew much faster (+21%) than Nut (+24%)", and "much higher margins (4.2%)" beside 3.9%: the figures stand next to the claim and do not support it. */
+export function claimAgainstItsFigures(sentence: string): string[] {
+	const text = sentence.replace(TAGS, "").replace(/\*+/g, "").replace(/\bU\.S\./g, "US"), rate = (figure: string) => Number(figure.replace(/[−–]/g, "-"));
+	const turned = [...text.matchAll(FASTER_THAN)].flatMap(([, word, own, other]) => {
+		const slower = /slow/i.test(word!), wrong = slower ? rate(own!) >= rate(other!) : rate(own!) <= rate(other!);
+		return wrong ? [`"${word}" stands beside ${own}% and ${other}%, which say the opposite. Turn the comparison round, here and wherever the text repeats it, and compare the same measure on both sides`] : [];
+	});
+	const much = MUCH_MARGIN.exec(text)?.[0], margins = much ? [...text.matchAll(/\bmargins?\b[^.;()%]{0,20}\(?\s?[~≈]?(\d+(?:\.\d+)?)\s?%/gi)].map((match) => Number(match[1])) : [];
+	const high = Math.max(...margins), low = Math.min(...margins);
+	return margins.length === 2 && low > 0 && high / low < 1.25 ? [...turned, `"${much}" stands beside ${low}% and ${high}%, a difference of ${(high - low).toFixed(1)} percentage points. Say "slightly", or give the difference`] : turned;
+}
+
 /** "8.4% could not be verified and is omitted": the reader loses a finding, and learns only that something is missing. */
 export function omittedFigures(sentence: string): string[] {
 	return /\b(?:is|are|was|were)\s+(?:therefore\s+)?(?:omitted|left out|dropped)\b|\bomitted (?:as|because|since|here)\b/i.test(sentence) && /\d\s?%|[$€£]\s?\d|\bfigures?\b/i.test(sentence) && !/\b(?:compan(?:y|ies)|filings?|releases?|authors?|paper|study)\s+(?:\w+\s+)?omit/i.test(sentence)

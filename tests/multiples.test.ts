@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkDraft, type Fact } from "../extensions/research-tools/fact-ledger.js";
-import { editingNotes, leadWithoutRates, wrongMultiples } from "../extensions/research-tools/meaning.js";
+import { claimAgainstItsFigures, editingNotes, leadWithoutRates, wrongMultiples } from "../extensions/research-tools/meaning.js";
 
 test("more than doubled has to be more than twice as much", () => {
 	assert.match(wrongMultiples("Bolt's growth more than doubled Nut's (8.4% reported vs 4.3–4.6%).")[0]!, /1\.95 times/);
@@ -40,4 +40,28 @@ test("right results are not reported as unsupported", () => {
 	assert.equal(open("The gross margin was 11.09%, down 5 bps [Faaaaa5]."), 1);
 	assert.equal(open("Fees grew 15.8% (our calculation from [Faaaaa6]: 4.4 ÷ 3.8 − 1).\n\nThe growth of 15.8% is high [Faaaaa6]."), 0, "a repeated result");
 	assert.equal(open("The growth of 15.8% is high [Faaaaa6]."), 1);
+});
+
+test("faster and slower have to agree with the rates beside them", () => {
+	const wrong = "Bolt's digital business grew much faster (comp +21%, 11% of net sales) than Nut's consolidated e-commerce (~+24% computed, ~21% of net sales).";
+	assert.match(claimAgainstItsFigures(wrong)[0]!, /"faster" stands beside 21% and 24%/);
+	assert.deepEqual(claimAgainstItsFigures(wrong.replace("faster", "slower")), []);
+	assert.deepEqual(claimAgainstItsFigures("Nut grew faster (24.4%) than Bolt (20.9%)."), []);
+	assert.equal(claimAgainstItsFigures("Nut grew more slowly (24.4%) than Bolt (20.9%).").length, 1);
+	assert.deepEqual(claimAgainstItsFigures("Bolt grew faster than Nut."), []);
+});
+
+test("much higher margins need more than a small difference", () => {
+	const text = "Bolt has steady operating margins (~3.9%), while Nut has much higher operating margins (~4.2%).";
+	assert.match(claimAgainstItsFigures(text)[0]!, /difference of 0\.3 percentage points/);
+	assert.deepEqual(claimAgainstItsFigures(text.replace("4.2", "8.4")), []);
+	assert.deepEqual(claimAgainstItsFigures(text.replace("much", "slightly")), []);
+});
+
+test("\"our calc\" is read as a calculation", () => {
+	const fact = (id: string, quote: string): [string, Fact] => [id, { id, claim: quote, quote, source: "https://bolt.example/10-k", read_as: "page", context: "", text_sha256: "", checked_at: "" } as Fact];
+	const facts = new Map([fact("Faaaaaa", "Fees were $5,907 million, compared to $5,323 million")]);
+	const problems = (text: string) => Object.values(checkDraft(text, facts).problems).flat().length;
+	assert.equal(problems("Fees were $5,907 million (our calc: 5,907 ÷ 5,323 − 1 = +11.0%) [Faaaaaa]."), 0);
+	assert.notEqual(problems("Fees were $5,907 million (our calc: 5,907 ÷ 5,323 − 1 = +14.0%) [Faaaaaa]."), 0);
 });
