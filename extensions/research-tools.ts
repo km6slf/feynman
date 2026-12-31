@@ -7,6 +7,7 @@ import { registerDiscoveryCommands } from "./research-tools/discovery.js";
 import { registerDocxFallback } from "./research-tools/docx-fallback.js";
 import { installFeynmanHeader } from "./research-tools/header.js";
 import { registerFactLedgerTools } from "./research-tools/fact-ledger.js";
+import { registerFigureSearchTool } from "./research-tools/figure-search.js";
 import { registerHelpCommand } from "./research-tools/help.js";
 import { registerHuggingFaceTools } from "./research-tools/huggingface.js";
 import { registerLaunchNotice } from "./research-tools/launch-notice.js";
@@ -39,6 +40,7 @@ export default function researchTools(pi: ExtensionAPI): void {
 	registerScienceDatabaseTools(pi);
 	registerCitationCheckTool(pi);
 	registerFactLedgerTools(pi);
+	registerFigureSearchTool(pi);
 	registerPlanCheck(pi);
 	registerResearchTelemetry(pi);
 }

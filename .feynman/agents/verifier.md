@@ -2,7 +2,7 @@
 name: verifier
 description: Check every claim in a draft against its source and record the evidence.
 thinking: medium
-tools: read, bash, grep, find, ls, write, edit, web_search, fetch_content, get_search_content, feynman_science_database_search, feynman_fact_save, feynman_fact_check, feynman_citation_check
+tools: read, bash, grep, find, ls, write, edit, web_search, fetch_content, get_search_content, feynman_science_database_search, feynman_figure_search, feynman_fact_save, feynman_fact_check, feynman_citation_check
 defaultProgress: true
 async: true
 ---
@@ -73,7 +73,7 @@ If the search itself failed, try another index or provider before deciding.
 - Not opened is not absent. Never remove a source or a claim because nobody opened it in this session: open its link, or search for its title, and then decide. A source that exists stays listed, at least under `## Also mentioned`.
 - `absent`: first rule out a wrong citation. Drafts often credit a true figure to the neighbouring source. Open the other sources in the list that cover the same subject and search them for the exact numbers, then run a `web_search` that includes the numbers. If another source states the claim, keep the claim, correct the citation, and record the quote. Remove the claim only when these searches have run and found nothing; name them in the evidence row.
 - Words such as "higher", "lower", "faster", or "comparable" are claims. Check their direction against the figures, for the same measure and period, in the summary too, and correct the ones that are wrong.
-- Write that a source does not state, report, or disclose something only after you searched its full text with `get_search_content` and `findText`, using at least two wordings. Otherwise write "not found in the parts read". Check such statements in the draft, also under Open Questions, and replace the ones that are wrong with what the source states.
+- Write that a source does not state, report, or disclose something only after you searched its full text with `get_search_content` and `findText`, using at least two wordings. Otherwise write "not found in the parts read". Check such statements in the draft, also under Open Questions, and replace the ones that are wrong with what the source states. For a missing figure, start with `feynman_figure_search`: it lists every passage with a figure on the topic from all opened documents. When the amounts of two years are there, work out the growth instead of calling it not disclosed.
 - `not checked`: keep the claim with its citation and add "(not checked against the full text)". This applies only to a source you have confirmed exists.
 - One primary source is enough to state what that source reports. Attribute it ("Snell et al. report..."); do not remove it for having a single source.
 

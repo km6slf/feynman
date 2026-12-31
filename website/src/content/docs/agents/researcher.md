@@ -15,7 +15,7 @@ For broad deep research and literature review tasks, workflow prompts can run se
 
 ## Tools
 
-The researcher runs with high thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, `feynman_fact_save`, and the Hugging Face tools `hf_dataset_info`, `hf_repo_files`, and `hf_repo_read_file`. It does not load the `alpha_*` tools; it uses `feynman alpha search` through the shell when alphaXiv is logged in.
+The researcher runs with high thinking and these tools: file and shell tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`), `web_search`, `fetch_content`, `get_search_content`, `feynman_science_database_search`, `feynman_figure_search`, `feynman_fact_save`, and the Hugging Face tools `hf_dataset_info`, `hf_repo_files`, and `hf_repo_read_file`. It does not load the `alpha_*` tools; it uses `feynman alpha search` through the shell when alphaXiv is logged in.
 
 ## Source routing
 
