@@ -37,7 +37,7 @@ test("briefs get the exact question once, and plans of earlier runs stay as they
 	const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler) } as never;
 	registerPlanCheck(pi, { PI_SUBAGENT_CHILD: "1" });
 	assert.equal(handlers.size, 0);
-	registerPlanCheck(pi, {});
+	registerPlanCheck(pi, {}, async () => []);
 	const cwd = mkdtempSync(join(tmpdir(), "plan-")), dir = join(cwd, "outputs", ".plans");
 	mkdirSync(dir, { recursive: true });
 	const old = join(dir, "old-T1.md"), brief = join(dir, "deal-T1.md");

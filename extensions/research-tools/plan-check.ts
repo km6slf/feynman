@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { type CompanyFilings, filingsForQuestion, showFilings } from "./company-filings.js";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -45,10 +46,13 @@ export function planProblems(question: string, text: string): string[] {
 }
 
 /** Puts the exact question at the end of each plan and researcher brief, because other words can lose part of it. */
-export function withQuestion(question: string, brief: string, whole = false): string {
+export function withQuestion(question: string, brief: string, whole = false, companies: CompanyFilings[] = []): string {
 	const own = brief.split(QUESTION_HEADING)[0]!.trimEnd(), asked = periodsAsked(question);
+	// A brief for one company gets its filings, and a plan gets all.
+	const first = (name: string) => name.split(/\s/)[0]!.toLowerCase(), named = companies.filter(({ company }) => own.toLowerCase().includes(first(company.name)));
+	const filings = companies.length ? `\n\nThese are the official documents, from the filing list of the U.S. Securities and Exchange Commission. They exist. Open them by address with fetch_content instead of searching for them. Leave out a company that the question does not mean. For other companies or years, use feynman_company_filings.\n\n${(whole || !named.length ? companies : named).map(showFilings).join("\n\n")}` : "";
 	const periods = asked && !whole ? `\n\nThe question names ${asked.count} periods: the ${asked.words}. Every item needs its own figure for each of them, side by side: amounts, growth rates and margins. A growth rate for the earlier period is in that period's own release or annual report, so open that too. List the risks of each period's annual report.` : "";
-	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}${periods}\n`;
+	return `${own}\n\n${QUESTION_HEADING}\n\n${question}\n\n${whole ? "The report must cover every item in this question, for every subject and period it names." : "Answer your part of this question in full: every item, for every period it names. Where the brief above asks for less, or says that something does not exist, follow the question and the sources instead."}${periods}${filings}\n`;
 }
 
 const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retrieved|looked up|fetched)\b/i;
@@ -56,14 +60,14 @@ const UNFINISHED = /\bnot (?:yet )?(?:extracted|captured|collected|gathered|retr
 /** Lines of a draft that admit a missing search, such as "FY2025 growth: not extracted". */
 export const unfinished = (draft: string): string[] => draft.split("\n").map((line) => line.trim()).filter((line) => !line.startsWith("#") && UNFINISHED.test(line) && !/\bsearched\b/i.test(line));
 
-export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
+export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env, findFilings: (question: string, years: number) => Promise<CompanyFilings[]> = filingsForQuestion): void {
 	if (env.PI_SUBAGENT_CHILD === "1") return;
-	let question = "", since = 0;
+	let question = "", since = 0, filings: Promise<CompanyFilings[]> = Promise.resolve([]);
 	const seen = new Map<string, string>();
 	pi.on("input", (event) => {
 		// Later replies such as "yes" or "continue" keep the question.
 		const asked = /^\/(?:deepresearch|lit)\s+(\S[\s\S]*)$/.exec(event.text.trim())?.[1];
-		if (asked) { question = asked.trim(); since = Date.now(); seen.clear(); }
+		if (asked) { question = asked.trim(); since = Date.now(); seen.clear(); filings = findFilings(question, Math.min(6, periodsAsked(question)?.count ?? 2)).catch(() => []); }
 	});
 	pi.on("tool_result", async (event, ctx) => {
 		if (!question || !/^(?:bash|write|edit)$/.test(event.toolName)) return undefined;
@@ -75,8 +79,9 @@ export function registerPlanCheck(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
 			let text = await readFile(path, "utf8").catch(() => "");
 			if (!text || seen.get(path) === text) continue;
 			const whole = !/-T\d+\.md$/.test(name);
-			if (text !== withQuestion(question, text, whole)) {
-				text = withQuestion(question, text, whole);
+			const complete = withQuestion(question, text, whole, await filings);
+			if (text !== complete) {
+				text = complete;
 				await writeFile(path, text);
 			}
 			seen.set(path, text);

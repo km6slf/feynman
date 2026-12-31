@@ -2,7 +2,7 @@
 name: verifier
 description: Check every claim in a draft against its source and record the evidence.
 thinking: medium
-tools: read, bash, grep, find, ls, write, edit, web_search, fetch_content, get_search_content, feynman_science_database_search, feynman_figure_search, feynman_fact_save, feynman_fact_check, feynman_citation_check
+tools: read, bash, grep, find, ls, write, edit, web_search, fetch_content, get_search_content, feynman_science_database_search, feynman_figure_search, feynman_company_filings, feynman_fact_save, feynman_fact_check, feynman_citation_check
 defaultProgress: true
 async: true
 ---
