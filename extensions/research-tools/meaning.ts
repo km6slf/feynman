@@ -255,13 +255,27 @@ export function mixedBases(sentence: string, facts: Map<string, Cited & { claim:
 	});
 }
 
+/** Whether a claim gives this amount, also when it has $713,163M for $713.2B. */
+function states(claim: string, amount: string): boolean {
+	const value = Number(amount.replace(/,/g, "")), places = amount.split(".")[1]?.length ?? 0;
+	return [...claim.matchAll(/(?<![\d.,])\d[\d,]*(?:\.\d+)?/g)].some(([text]) => {
+		const other = Number(text.replace(/,/g, ""));
+		return other === value || places > 0 && /,\d{3}$/.test(text) && (other / 1000).toFixed(places) === value.toFixed(places);
+	});
+}
+
+/** "3.85% → 3.93% (+3.85%, our calculation: 10,383 ÷ 269,912)": a plus sign makes a share look like growth. */
+export function signedShares(sentence: string): string[] {
+	return [...new Set([...sentence.replace(TAGS, "").matchAll(/\+(\d+(?:\.\d+)?\s?%),?\s*\(?our calc[^:;()]*:\s*[$€£]?[\d.,]+\s?[BMK]?\s*[÷/]\s*[$€£]?[\d.,]+\s?[BMK]?\s*(?:=[^;)]*)?(?=[;)])/gi)].map((match) => `+${match[1]} is a share, not growth: write ${match[1]} without the plus sign, and only once`))];
+}
+
 const AMOUNT_PAIR = /[$€£](\d[\d,]*(?:\.\d+)?)\s?(?:[BM]\b|billion|million)?\s*(?:vs\.?|versus|against|compared (?:with|to))\s*[$€£](\d[\d,]*(?:\.\d+)?)\s?(?:[BM]\b|billion|million)?\s+(?:in\s+)?(?:(net sales)|((?:total )?revenues?))\b/gi;
 
 /** "$713.2B vs $297.2B net sales" when the fact behind the first amount states revenue: one label for two measures. */
 export function mixedAmounts(sentence: string, facts: Map<string, Cited & { claim: string }>): string[] {
 	const cited = [...sentence.matchAll(/F[0-9a-f]{6}/g)].flatMap(([id]) => facts.get(id) ?? []);
-	return [...sentence.matchAll(AMOUNT_PAIR)].flatMap((pair) => [pair[1]!, pair[2]!].flatMap((amount) => {
-		const own = cited.filter(({ claim }) => new RegExp(`(?<![\\d.,])${amount.replace(".", "\\.")}(?![\\d]|[.,]\\d)`).test(claim)).map(({ claim }) => claim);
+	return [...sentence.replace(TAGS, "").matchAll(AMOUNT_PAIR)].flatMap((pair) => [pair[1]!, pair[2]!].flatMap((amount) => {
+		const own = cited.filter(({ claim }) => states(claim, amount)).map(({ claim }) => claim);
 		const other = pair[3] ? /\brevenues?\b/i : /\bsales\b/i, same = pair[3] ? /\bsales\b/i : /\brevenues?\b/i;
 		return own.length && own.every((claim) => other.test(claim) && !same.test(claim)) ? [`${amount} is ${pair[3] ? "total revenue" : "net sales"} in the cited fact, not ${(pair[3] ?? pair[4])!.toLowerCase()}. Compare the same measure on both sides`] : [];
 	}));

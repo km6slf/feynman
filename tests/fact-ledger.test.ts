@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensi
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -356,6 +356,14 @@ test("growth of revenue is not passed off as growth of net sales", () => {
 	const facts = new Map([["F000001", { claim: "Revenue rose 5.1%.", quote: "Revenue of $681.0 billion, up 5.1%" }], ["F000002", { claim: "Net sales rose 5.0%.", quote: "Net sales 674,538 642,637 5.0%" }]]) as never;
 	assert.equal(salesOrRevenue("Bolt's net-sales growth was 5.1% [F000001].", facts).length, 1);
 	assert.deepEqual(["Bolt's net sales grew 5.0% [F000002].", "Revenue grew 5.1% and net sales 5.0% [F000001, F000002].", "Revenue grew 5.1% [F000001]."].flatMap((text) => salesOrRevenue(text, facts)), []);
+});
+
+test("a share has no plus sign, and a rounded amount keeps its measure", () => {
+	assert.equal(signedShares("It rose (+3.85%, our calculation from [F000001], [F000002]: 10383 ÷ 269912; +3.93%, our calculation from [F000001]: 11685 ÷ 297247).").length, 2);
+	assert.deepEqual(signedShares("It grew +11.0% (+11.0%, our calculation from [F000001]: 5907 ÷ 5323 − 1), 3.85% (our calculation from [F000001]: 10383 ÷ 269912)."), []);
+	const facts = new Map([["F000001", { claim: "Total revenues were $713,163M.", quote: "" }], ["F000002", { claim: "Net sales were $297.2 billion.", quote: "" }]]) as never;
+	assert.equal(mixedAmounts("Scale ($713.2B [F000001] vs $297.2B [F000002] net sales).", facts).length, 1);
+	assert.deepEqual(mixedAmounts("Scale ($297.2B [F000002] vs $706.4B net sales).", facts), []);
 });
 
 test("growth between two stated amounts is recalculated", () => {
