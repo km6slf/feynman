@@ -148,15 +148,21 @@ export function wrongMultiples(sentence: string): string[] {
 	});
 }
 
-const RATE_IN_BRACKETS = "\\([^()%]{0,40}?([−–-]?\\d+(?:\\.\\d+)?)\\s?%[^()]*\\)";
-const FASTER_THAN = new RegExp(`\\b(?:grew|grows|grown|growing|growth|rose|rising|increased|expanded)\\b[^.;()]{0,40}?\\b(faster|quicker|more (?:quickly|rapidly)|slower|more slowly)\\b[^.;()]{0,40}${RATE_IN_BRACKETS}[^.;()]{0,20}\\bthan\\b(?:[^;()]|\\([^()%]*\\)){0,80}?${RATE_IN_BRACKETS}`, "giu");
+const FASTER = /\b(?:grew|grows|grown|growing|growth|rose|rising|increased|expanded)\b[^.;()]{0,40}?\b(faster|quicker|more (?:quickly|rapidly)|slower|more slowly)\b|\b(faster|quicker|slower)\s+(?:[\w-]+\s+){0,3}(?:growth|acceleration|expansion|increase)\b/giu;
+/** The first rate after "than" or "vs" may stand at the end of a calculation. A plus or approximate sign tells it from a share. */
+const OWN_RATE = /^[^;%]{0,60}?([−–-]?\d+(?:\.\d+)?)\s?%/, OTHER_RATE = /^(?:(?!\bthan\b|\bvs\b).){0,120}?\b(?:than|vs)\b(?:[^%$€£]{0,40}?\([^()%\d]{0,30}|[^%$€£]{0,260}?(?:[+≈]\s?|(?<!\S)))[~≈+]*\s?(\d+(?:\.\d+)?)\s?%/;
 const MUCH_MARGIN = /\b(?:much|far|substantially|significantly|considerably|markedly|well) (?:higher|lower|better|thinner|fatter) (?:operating )?margins?\b/i;
 
 /** "Bolt grew much faster (+21%) than Nut (+24%)", and "much higher margins (4.2%)" beside 3.9%: the figures stand next to the claim and do not support it. */
 export function claimAgainstItsFigures(sentence: string): string[] {
 	const text = sentence.replace(TAGS, "").replace(/\*+/g, "").replace(/\bU\.S\./g, "US"), rate = (figure: string) => Number(figure.replace(/[−–]/g, "-"));
-	const turned = [...text.matchAll(FASTER_THAN)].flatMap(([, word, own, other]) => {
-		const slower = /slow/i.test(word!), wrong = slower ? rate(own!) >= rate(other!) : rate(own!) <= rate(other!);
+	const turned = [...text.matchAll(FASTER)].flatMap((claim) => {
+		const word = claim[1] ?? claim[2]!, rest = text.slice(claim.index + claim[0].length), first = OWN_RATE.exec(rest), own = first?.[1];
+		// "Faster than Nut (24%)": the first rate belongs to the other side.
+		if (!first || !own || /\b(?:than|vs)\b/.test(first[0])) return [];
+		const other = OTHER_RATE.exec(rest.slice(first[0].length))?.[1];
+		if (!other) return [];
+		const wrong = /slow/i.test(word) ? rate(own) >= rate(other) : rate(own) <= rate(other);
 		return wrong ? [`"${word}" stands beside ${own}% and ${other}%, which say the opposite. Turn the comparison round, here and wherever the text repeats it, and compare the same measure on both sides`] : [];
 	});
 	const much = MUCH_MARGIN.exec(text)?.[0], margins = much ? [...text.matchAll(/\bmargins?\b[^.;()%]{0,20}\(?\s?[~≈]?(\d+(?:\.\d+)?)\s?%/gi)].map((match) => Number(match[1])) : [];
@@ -447,7 +453,7 @@ export function quarterLabelOnYears(sentence: string): string[] {
 	return weeks && !/\bQ[1-4]\b|\bquarter/i.test(sentence) && (sentence.match(/\bFY\s?(?:20)?\d\d\b/g)?.length ?? 0) >= 2 ? [`"${weeks}" is the length of a quarter, but the figures are given for fiscal years. Look up which period the source gives them for, and correct the label or the figures`] : [];
 }
 
-const EDITING_NOTE = /\((?:the\s+)?research notes?\b[^)]*\)|\bnot (?:re-?)?saved (?:to|in) the ledger\b|[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|[—–-]\s*do not (?:extrapolate|reconcile|mix)\b[^.;)]*|[\[(](?:still |yet )?(?:to be|needs? to be)\s+(?:saved|added|checked|verified|confirmed|filled|cited|updated)\b[^\])]*[\])]|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:is|are|was|were)\s+(?:now|since)\s+(?:saved|recorded)(?: as (?:a )?facts?)?|\((?:as )?per (?:the )?research notes?\)|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
+const EDITING_NOTE = /\((?:the\s+)?research notes?\b[^)]*\)|\bnot (?:re-?)?saved (?:to|in) the ledger\b|[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|\[(?:still )?pending\b[^\]]*\]|[—–-]\s*pending(?=\s*[).;])|[—–-]\s*do not (?:extrapolate|reconcile|mix)\b[^.;)]*|[\[(](?:still |yet )?(?:to be|needs? to be)\s+(?:saved|added|checked|verified|confirmed|filled|cited|updated)\b[^\])]*[\])]|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:is|are|was|were)\s+(?:now|since)\s+(?:saved|recorded)(?: as (?:a )?facts?)?|\((?:as )?per (?:the )?research notes?\)|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
 
 /** "Ord (tobyord.com; add date 25 June 2025)": an instruction from the review was pasted into the report in place of being done. */
 export const editingNotes = (sentence: string): string[] =>

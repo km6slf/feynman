@@ -48,7 +48,11 @@ test("faster and slower have to agree with the rates beside them", () => {
 	assert.deepEqual(claimAgainstItsFigures(wrong.replace("faster", "slower")), []);
 	assert.deepEqual(claimAgainstItsFigures("Nut grew faster (24.4%) than Bolt (20.9%)."), []);
 	assert.equal(claimAgainstItsFigures("Nut grew more slowly (24.4%) than Bolt (20.9%).").length, 1);
-	assert.deepEqual(claimAgainstItsFigures("Bolt grew faster than Nut."), []);
+	for (const text of ["Bolt grew faster than Nut.", "Nut grew faster than Bolt (21%), at 24%.", "Nut offers faster online growth (24.4% vs 20.9%).", "Bolt grew faster (10.1%) than Nut (net sales; 4.7%).", "Bolt grew faster — +10.1% in FY2026 — on smaller scale (Bolt $297.2B vs Nut $706.4B, with +15.5% in fees)."]) assert.deepEqual(claimAgainstItsFigures(text), [], text);
+	const worked = "Bolt's digital business grew much faster (comp +21% [Faaaaaa], 11% of net sales [Fbbbbbb]) than Nut's e-commerce (our calc from [Fcccccc], [Fdddddd]: (99.6+35.8+15.0) ÷ (79.3+29.5+12.1) − 1 ≈ +24.4%; ≈ 21.3% of net sales).";
+	assert.match(claimAgainstItsFigures(worked)[0]!, /21% and 24\.4%/);
+	assert.match(claimAgainstItsFigures("Bolt has faster e-commerce acceleration ( digitally-enabled comp +21% [Faaaaaa] vs Nut's e-commerce ≈ +24.4%, our calc).")[0]!, /21% and 24\.4%/);
+	assert.deepEqual(claimAgainstItsFigures("Nut has faster membership-fee-revenue growth (≈ +15.8% vs Bolt ≈ +11.0%)."), []);
 });
 
 test("much higher margins need more than a small difference", () => {
@@ -64,4 +68,9 @@ test("\"our calc\" is read as a calculation", () => {
 	const problems = (text: string) => Object.values(checkDraft(text, facts).problems).flat().length;
 	assert.equal(problems("Fees were $5,907 million (our calc: 5,907 ÷ 5,323 − 1 = +11.0%) [Faaaaaa]."), 0);
 	assert.notEqual(problems("Fees were $5,907 million (our calc: 5,907 ÷ 5,323 − 1 = +14.0%) [Faaaaaa]."), 0);
+});
+
+test("a placeholder for a fact is an editing note", () => {
+	for (const text of ["Brand quality is essential [pending fact].", "Pandemics are named [pending fact or removal].", "No counts are disclosed (searched for \"member\" — pending)."]) assert.equal(editingNotes(text).length, 1, text);
+	assert.deepEqual(editingNotes("Litigation is pending in two courts."), []);
 });
