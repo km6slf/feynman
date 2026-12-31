@@ -353,8 +353,8 @@ export function weakReasons(sentence: string): string[] {
 	});
 }
 
-const NO_GROWTH = "(?:flat(?:[- ]to[- ](?:down|lower|falling))?|stagnant|stagnating|sideways)";
-const FLAT_SALES = new RegExp(`\\b${NO_GROWTH}\\s+(?:(?:store|consumer|same-store|U\\.S\\.)\\s+)?(?:comp(?:arable)?s?(?:[- ](?:store[- ])?sales)?|same-store sales|demand)\\b(?![- ](?:sales )?(?:growth|rate))|\\b(?:comp(?:arable)?(?:[- ]store)?[- ]sales|comps|same-store sales|demand)\\s+(?:(?:were|was|are|is|stayed|remained|moved|went)\\s+)?(?:${NO_GROWTH}|flattened|stagnated|shrank|fell|declined)\\b`, "i");
+const NO_GROWTH = "(?:flat(?:[- ]to[- ](?:down|lower|falling|slower|slowing|weaker|soft))?|stagnant|stagnating|sideways)";
+const FLAT_SALES = new RegExp(`\\b${NO_GROWTH}\\s+(?:(?:store|consumer|same-store|U\\.S\\.)\\s+)?(?:comp(?:arable)?s?(?:[- ](?:store[- ])?sales)?|same-store sales|demand)\\b(?![- ](?:sales )?(?:growth|rate))|\\b(?:comp(?:arable)?(?:[- ]store)?[- ]sales|comps|same-store sales|demand)\\s+(?:(?:were|was|are|is|stayed|remained|moved|went)\\s+)?(?:(?:roughly|essentially|broadly|largely|mostly|nearly|about|basically|virtually)\\s+)?(?:${NO_GROWTH}|flattened|stagnated|shrank|fell|declined)\\b`, "i");
 
 /**
  * "Flat comparable sales" for growth of 4.5% and then 4.6%: the rate stayed level, and the sales grew.

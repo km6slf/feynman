@@ -856,7 +856,7 @@ test("a review may not answer a question about full years with one quarter", () 
 test("level growth is not flat sales", () => {
 	assert.deepEqual(["The share for 2025 is not disclosed in the parts read.", "It is not disclosed in the FY2025 10-K (searched for \"digital\").", "The share rose in parts of Asia."].map((text) => onlyPartsRead(text).length), [1, 0, 0]);
 	assert.deepEqual(["Both disclose tariff risks; Bolt additionally concentrates in Ohio, while Acme discloses tariff and cyber risks.", "Both disclose tariff risks; Bolt also relies on Ohio."].map(isExclusive), [true, false]);
-	assert.deepEqual(["Bolt has flat-to-down comp sales.", "Its comp sales moved sideways (4.5% → 4.6%).", "Risks: tariffs, flat store demand.", "Bolt has flat comp sales growth.", "Comparable sales were flat (0.1%).", "Comp sales fell (-1.2%).", "Comp sales grew at a steady 4.6%."].map((text) => flatSales(text).length), [1, 1, 1, 0, 0, 0, 0]);
+	assert.deepEqual(["Bolt has flat-to-down comp sales.", "Its comp sales moved sideways (4.5% → 4.6%).", "Risks: tariffs, flat store demand.", "Segment comps were roughly flat-to-slower (4.5% → 4.6%).", "Bolt has flat comp sales growth.", "Comparable sales were flat (0.1%).", "Comp sales fell (-1.2%).", "Comp sales grew at a steady 4.6%."].map((text) => flatSales(text).length), [1, 1, 1, 1, 0, 0, 0, 0]);
 	assert.deepEqual(["The quote and the figure are now saved as facts.", "It also names competition (per research note).", "The files are now saved in the cloud."].map((text) => editingNotes(text).length), [1, 1, 1]);
 });
 
