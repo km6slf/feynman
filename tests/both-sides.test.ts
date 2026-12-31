@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears } from "../extensions/research-tools/both-sides.js";
+import { comparedWithoutBoth, oneSidedLead, ratesWithoutYears, steadierWithoutRates } from "../extensions/research-tools/both-sides.js";
 import { wrongDivisions } from "../extensions/research-tools/calculations.js";
 import { fuelLeftOut } from "../extensions/research-tools/meaning.js";
 
@@ -36,4 +36,9 @@ test("two rates joined by then name their years", () => {
 	assert.equal(ratesWithoutYears("Bolt grew faster in sales (+10.1% then +8.1%) than Nut (+4.7% then +5.0%).").length, 2);
 	assert.deepEqual(ratesWithoutYears("Bolt grew +8.1% in FY2025, then +10.1% in FY2026."), []);
 	assert.deepEqual(ratesWithoutYears("Bolt grew +8.1% then +10.1% (FY2025, FY2026)."), []);
+});
+
+test("steadier growth needs several years of both sides", () => {
+	assert.equal(steadierWithoutRates("Bolt grew faster (+10.1%) while Nut delivered steadier e-commerce dollar growth across segments.").length, 1);
+	assert.deepEqual(steadierWithoutRates("Nut had steadier growth (5.0% and 4.7%) than Bolt (8.1% and 10.1%)."), []);
 });

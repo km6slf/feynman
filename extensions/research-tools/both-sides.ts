@@ -45,3 +45,12 @@ export function ratesWithoutYears(sentence: string): string[] {
 		.filter((match) => !/\b(?:FY\s?\d{2,4}|(?:19|20)\d\d)\b/.test(text.slice(Math.max(0, match.index - 25), match.index + match[0].length + 25)))
 		.map((match) => `"${match[0].replace(/\s+/g, " ")}" does not say which year is which, and "then" tells a reader that the second rate is the newer one. Put the earlier year first and name both years`);
 }
+
+/** "Nut delivered steadier online growth": how steady something is shows only in the rates of several years, for both sides. */
+export function steadierWithoutRates(sentence: string): string[] {
+	const text = sentence.replace(/\[[^\]]*\]/g, " ").replace(/\*+/g, "");
+	const match = /\b(?:steadier|(?:more|most) (?:stable|consistent|predictable|resilient))\s+(?:[\p{L}'’-]+\s+){0,4}?(?:growth|sales|margins?|earnings|profits?|results|income)\b/iu.exec(text);
+	if (!match || /^\s*\|/.test(text)) return [];
+	const after = text.slice(match.index).split(/;\s/)[0]!;
+	return (after.match(/\d\s?%/g)?.length ?? 0) >= 4 ? [] : [`"${match[0]}" needs the rates of at least two years for both sides beside it. Give them from the facts, or take the claim out`];
+}
