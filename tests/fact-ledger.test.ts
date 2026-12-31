@@ -390,7 +390,7 @@ test("notes about unsaved figures and quarter labels on years are flagged", () =
 test("growth between two stated amounts is recalculated", () => {
 	const wrong = ["$5.907B, up 11.1% from $5.323B", "5,907 ÷ 5,323 − 1 = **+11.1%**", "+11.1% (5,907 ÷ 5,323 − 1)", "$90M down 5% from $100M"];
 	assert.deepEqual(wrong.map((text) => wrongDivisions(text).length), [1, 1, 1, 1]);
-	const right = ["$5.907B, up 11.0% from $5.323B", "$297.2 billion, up 10.1% from $269.9 billion", "+15.8% (4.4 ÷ 3.8 − 1)", "35.8 ÷ 29.5 − 1 ≈ +21.0%", "$90M, down 10% from $100M", "2025, up 10.3% from 2024"];
+	const right = ["$5.907B, up 11.0% from $5.323B", "$297.2 billion, up 10.1% from $269.9 billion", "+15.8% (4.4 ÷ 3.8 − 1)", "35.8 ÷ 29.5 − 1 ≈ +21.4%", "$90M, down 10% from $100M", "2025, up 10.3% from 2024"];
 	assert.deepEqual(right.flatMap((text) => wrongDivisions(text)), []);
 	assert.equal(bothMoveAlike("Both margins were roughly flat/slightly improving: Acme 3.85% → 3.93%; Bolt ~4.31% → ~4.18%.").length, 1);
 	assert.deepEqual(["Both margins rose: 3.85% → 3.93%; 4.1% → 4.2%.", "Acme improved (3.85% → 3.93%); Bolt fell (4.31% → 4.18%)."].flatMap(bothMoveAlike), []);

@@ -421,6 +421,34 @@ export function mixedOnlineShares(sentence: string): string[] {
 	return digital && online && digital !== online && shares.size < 3 && !/\bdefin|\bdifferent(?:ly)? (?:measure|metric)|not (?:directly )?comparable|\bbroader\b/i.test(text) ? [`${digital}% is the share of digital sales and ${online}% the share of e-commerce: two measures with different definitions. Give the same measure for both periods, or say that they are not comparable`] : [];
 }
 
+/** "11% of net sales, up from 7%" with one fact about digital sales and one about e-commerce: the text does not say that they differ. */
+export function mixedShareFacts(sentence: string, quotes: string[]): string[] {
+	const text = sentence.replace(TAGS, ""), pair = /(\d+(?:\.\d+)?)\s?%\s*(?:→|->|to|and then|versus|vs\.?)\s*(\d+(?:\.\d+)?)\s?% of (?:its |total )*(?:net )?sales/i.exec(text);
+	if (!pair || /\bdigital/i.test(text) && /\be-?commerce/i.test(text)) return [];
+	const measure = (figure: string) => quotes.flatMap((quote) => !new RegExp(`(?<![\\d.])${figure.replace(".", "\\.")}\\s?%`).test(quote) ? [] : /\bdigital/i.test(quote) ? ["digital sales"] : /\be-?commerce|\bonline\b/i.test(quote) ? ["e-commerce"] : []);
+	const [first, second] = [measure(pair[1]!), measure(pair[2]!)];
+	return first.length && second.length && !first.some((name) => second.includes(name)) ? [`${pair[1]}% is the share of ${first[0]} and ${pair[2]}% the share of ${second[0]}: two measures with different definitions. Give the same measure for both periods, or name both`] : [];
+}
+
+/** "Declining comparable sales (+2.9%)": the rate is lower than before, and the sales still grew. */
+export function decliningButPositive(sentence: string): string[] {
+	const text = sentence.replace(TAGS, ""), claim = /\b(?:declining|falling|shrinking|negative|dropping)\s+(?:[\w.'’-]+\s+){0,4}?(?:comparable|comp|same-store|net|online|e-?commerce)\s?(?:sales|comps)?\b([^.;%−–]{0,25}?)\s\(?(?<![−–-])\+?(\d+(?:\.\d+)?)\s?%/i.exec(text);
+	return claim && Number(claim[2]) > 0 && !/\b(?:down|by|minus)\b/i.test(claim[1]!) ? [`"${claim[0].trim()}": a positive rate is growth. If the rate was higher before, write that growth slowed, with both rates`] : [];
+}
+
+/** "Membership fee revenue (Walmart+) was $4.4B": the fact gives the figure for the whole company, and the text for one service. */
+export function serviceNotInFact(sentence: string, quotes: string[]): string[] {
+	const text = sentence.replace(TAGS, "");
+	if (!quotes.length || !/[$€£]\s?\d/.test(text)) return [];
+	return [...new Set(text.match(/\p{Lu}[\p{L}]+\+(?!\p{L}|\d)/gu) ?? [])].filter((name) => !quotes.some((quote) => quote.includes(name))).map((name) => `the cited facts do not name ${name}. The figure may be for the whole company. Give it the name that the source uses, or save the passage that gives it for ${name}`);
+}
+
+/** "FY2025 is largely parallel": the reader asked for the risks of both years and gets them for one. */
+export function risksNotNamed(sentence: string): string[] {
+	const words = /\b(?:FY\s?|fiscal (?:year )?)\d{2,4}(?: 10-K| report)?(?: is| was| has)?(?: a)? (?:largely|broadly|mostly|substantially|very) (?:parallel|similar|the same|identical|unchanged)\b/i.exec(sentence.replace(TAGS, ""))?.[0];
+	return words && /\brisks?\b|\bItem 1A\b/i.test(sentence) ? [`"${words}" does not tell the reader which risks. Name those that the report of that year gives, with a fact from that report, and what differs`] : [];
+}
+
 /** "Not disclosed in the parts read" is about the reading. The figure may stand in a part, or a report, that nobody opened. */
 export function onlyPartsRead(sentence: string): string[] {
 	const words = /\bin (?:the )?(?:parts|sections|pages|passages|excerpts) (?:we |I )?(?:read|opened|checked|reviewed|seen)\b/i.exec(sentence.replace(TAGS, ""))?.[0];

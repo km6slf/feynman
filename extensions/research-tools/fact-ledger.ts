@@ -11,9 +11,10 @@ import { amount, type Calculation, confirmLabels, recalculate, restates, wrongDi
 import { readingRecord, searchedTerms, storedPages, storedPageIds } from "./page-search.js";
 import { comparable, findJoinedRows, findQuote, nearestPassage, passageWithFigures, registerSourceCapture, sourceKey, type SourceText, type SourceTexts, withoutTags } from "./source-text.js";
 import { checkPeriod, leftOutExclusion, otherYear, statesDate, wrongYears } from "./periods.js";
-import { claimAgainstItsFigures, scopeWithoutFact, addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, wrongMultiples, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
+import { claimAgainstItsFigures, decliningButPositive, mixedShareFacts, risksNotNamed, serviceNotInFact, scopeWithoutFact, addedRank, bareFractions, mixedAmounts, quarterOfAYear, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedBases, mixedMeasures, isExclusive, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, wrongMultiples, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedOnlineShares, flatSales, onlyPartsRead, reportNotOpened, flatWithGrowth, differentProfits, subjectBefore, subjectLeftOut, speedWithoutRates, textOfLedger, wrongDirections } from "./meaning.js";
 import { projectQuestion } from "./figure-search.js";
 import { namedAnyway } from "./named-anyway.js";
+import { foreignInList } from "./list-subjects.js";
 import { shortLedger } from "./ledger-view.js";
 import { risksLeftOut, thinRiskLists } from "./risk-lists.js";
 import { wrongTotals } from "./table-totals.js";
@@ -277,6 +278,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 	const claimed = new Map([...facts].map(([id, fact]) => [id, quantities(fact.claim).filter((item) => !item.minor)] as const));
 	const quoted = new Map([...facts].map(([id, fact]) => [id, [...quantities(fact.quote), ...claimed.get(id)!].flatMap((item) => [item, ...withScale([item], fact.scale)])] as const));
 	const listed = parseSourceEntries(markdown).map(({ text }) => text);
+	const quotesOf = (sentence: string) => tagsIn(sentence).flatMap((id) => { const fact = facts.get(id); return fact ? [`${fact.quote} ${fact.context ?? ""}`] : []; });
 	let fenced = false, section = "", header = "";
 	for (const [index, line] of withTags(markdown, facts).split("\n").entries()) {
 		if (/^\s*(?:```|~~~)/.test(line)) { fenced = !fenced; continue; }
@@ -298,7 +300,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 				if (!terms.length || notSearched.length) exclusiveClaims.push({ ...row, ...(notSearched.length ? { notSearched } : {}) });
 			}
 			for (const { names, ids } of [...foreignSubjects(sentence, facts, ledgerText), ...foreignSources(sentence, facts, listed)]) wrongSubjects.push({ ...row, ids, names });
-			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...wrongMultiples(sentence), ...marginWithoutFigures(sentence), ...omittedFigures(sentence), ...bothMoveAlike(sentence), ...salesOrRevenue(sentence, facts), ...signedShares(sentence), ...unsavedFigures(sentence), ...quarterLabelOnYears(sentence), ...mixedOnlineShares(sentence), ...flatSales(sentence), ...scopeWithoutFact(sentence), ...claimAgainstItsFigures(sentence), ...onlyPartsRead(sentence), ...reportNotOpened(sentence), ...flatWithGrowth(sentence), ...differentProfits(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
+			const meanings = [...wrongDirections(sentence), ...speedWithoutRates(sentence), ...leadWithoutRates(sentence), ...wrongMultiples(sentence), ...marginWithoutFigures(sentence), ...omittedFigures(sentence), ...bothMoveAlike(sentence), ...salesOrRevenue(sentence, facts), ...signedShares(sentence), ...unsavedFigures(sentence), ...quarterLabelOnYears(sentence), ...mixedOnlineShares(sentence), ...flatSales(sentence), ...scopeWithoutFact(sentence), ...claimAgainstItsFigures(sentence), ...decliningButPositive(sentence), ...risksNotNamed(sentence), ...mixedShareFacts(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.quote ?? [])), ...serviceNotInFact(sentence, quotesOf(sentence)), ...wrongDivisions(sentence), ...onlyPartsRead(sentence), ...reportNotOpened(sentence), ...flatWithGrowth(sentence), ...differentProfits(sentence), ...mixedMeasures(sentence, facts.values()), ...mixedBases(sentence, facts), ...mixedAmounts(sentence, facts), ...bareFractions(sentence), ...quarterOfAYear(sentence), ...rankedRisks(sentence, facts), ...weakReasons(sentence), ...leftOutScope(sentence, facts), ...lostScale(sentence, facts, header), ...unconfirmedColumns(sentence, [...new Set(tagsIn(sentence))].flatMap((id) => facts.get(id) ?? [])), ...editingNotes(sentence), ...wrongYears(sentence, tagsIn(sentence).flatMap((id) => facts.get(id)?.claim ?? []), header)];
 			if (meanings.length) wrongMeanings.push({ ...row, conflicts: meanings });
 			const ids = tagsIn(sentence);
 			for (const id of ids) used.add(id);
@@ -340,6 +342,7 @@ export function checkDraft(markdown: string, facts: Map<string, Fact>, searched:
 		const found = calculations!.flatMap((item) => (item.status === "wrong" ? [item] : item.status === "not reproduced" && wrong.has(item.figure) ? [wrong.get(item.figure)!] : []));
 		return found.length ? [{ ...row, calculations: found }] : [];
 	});
+	for (const item of foreignInList(markdown, facts)) wrongSubjects.push(item);
 	for (const { line, text, conflict } of thinRiskLists(markdown)) wrongMeanings.push({ line, text: text.slice(0, 300), conflicts: [conflict] });
 	for (const { line, text, figure, working } of wrongTotals(markdown)) wrongCalculations.push({ line, text: text.slice(0, 300), calculations: [{ figure, status: "wrong", working }] });
 	// A result that code repeated from a formula may be used again beside one of the facts it came from.

@@ -218,12 +218,14 @@ const GROWTH: { form: RegExp; pick: (match: RegExpMatchArray) => (string | undef
 /** "$5.907B, up 11.1% from $5.323B" (11.0%). Every value that the rounded amounts allow counts as right. */
 function wrongGrowth(text: string): string[] {
 	const digits = (value: string) => value.replace(/,/g, ""), half = (value: string) => 0.5 * 10 ** -(digits(value).split(".")[1]?.length ?? 0);
-	return GROWTH.flatMap(({ form, pick }) => [...text.matchAll(form)].flatMap((match) => {
+	return GROWTH.flatMap(({ form, pick }, kind) => [...text.matchAll(form)].flatMap((match) => {
 		const [now, nowUnit = "", before, beforeUnit = "", sign, stated] = pick(match);
 		const a = Number(digits(now!)), b = Number(digits(before!)), rate = Number(stated) * (sign && sign !== "+" ? -1 : 1);
 		if (!b || /^(?:19|20)\d\d$/.test(digits(now!)) && /^(?:19|20)\d\d$/.test(digits(before!)) || nowUnit.slice(0, 1).toUpperCase() !== beforeUnit.slice(0, 1).toUpperCase()) return [];
 		const low = ((a - half(now!)) / (b + half(before!)) - 1) * 100, high = ((a + half(now!)) / (b - half(before!)) - 1) * 100, room = half(stated!) * 1.02;
-		return rate >= low - room && rate <= high + room ? [] : [`${match[0].replace(/\s+/g, " ")} is wrong: the result is ${((a / b - 1) * 100).toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
+		// "35.8 ÷ 29.5 − 1 ≈ 21.0%" (21.4%): a reader who repeats a formula gets one result. "Up 11.1% from" can rest on exact amounts.
+		if (kind > 0 && Math.abs(rate - (a / b - 1) * 100) <= half(stated!) * 2.02) return [];
+		return kind === 0 && rate >= low - room && rate <= high + room ? [] : [`${match[0].replace(/\s+/g, " ")} is wrong: the result is ${((a / b - 1) * 100).toFixed(Math.max(2, stated!.split(".")[1]?.length ?? 0))}%`];
 	}));
 }
 
