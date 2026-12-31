@@ -71,17 +71,31 @@ export function factsAgainst<T extends { claim: string }>(statement: string, fac
 	}).slice(0, limit);
 }
 
+const plain = (text: string) => text.toLowerCase().replace(/\be-commerce\b/g, "ecommerce");
+/** "full-year e-commerce growth rate": what grew, without the words that only describe the rate. */
+const GREW = /((?:[\p{L}'’-]+\s+){1,4})growth\b/giu;
+const NOT_WHAT_GREW = /^(?:full-year|full|year|annual|yearly|total|global|the|an?|its|their|any|of|for|in|and|or|only|both|company|companywide|consolidated|percentage|explicit|separate|no|not|absolute|dollars?|segment|comp|comp-sales|comparable|comparable-sales|sales|revenues?|income|net|fiscal|computed|inferred|on|quarterly|strong|rate|with|has|state[sd]?|disclose[sd]?|give[sn]?|report(?:s|ed)?|print(?:s|ed)?)$/;
+
 /**
  * "No full-year e-commerce growth is disclosed", while saved facts give the amounts of two or three years. The reader
  * asked for the growth, and it can be worked out. A fact counts as done once the text divides its amounts.
  */
 export function growthToWorkOut<T extends { id: string; claim: string }>(absences: string[], markdown: string, facts: T[], read: (text: string) => Quantity[]): T[] {
-	const asked = absences.filter((text) => /\bgrowth\b/i.test(text));
-	return [...new Set(asked.flatMap((text) => factsAgainst(text, facts, read, 20)))].filter(({ id, claim }) => {
-		const amounts = new Set(read(claim).filter((item) => item.currency && /^[bmt]$/.test(item.unit)).map(amount));
-		return amounts.size > 1 && !/\d\s?%|\bgrowth\b/i.test(claim) && (claim.match(/\b(?:FY\s?|fiscal (?:year )?)?20\d\d\b|\bFY\s?\d\d\b/gi) ?? []).length > 1
-			&& !new RegExp(`\\[${id}\\][^.\\n]{0,8}:[^÷\\n]{0,60}÷`).test(markdown);
-	});
+	const lines = markdown.split("\n"), found = new Set<T>();
+	for (const text of absences) {
+		const names = new Set([...text.matchAll(/(?<![\p{L}\d])\p{Lu}[\p{L}'’]+/gu)].map((match) => match[0].toLowerCase()).filter((word) => word !== "ecommerce"));
+		const topics = [...plain(text.replace(/["“][^"”]*["”]|\[[^\]]*\]/g, " , ")).matchAll(GREW)].flatMap((match) => match[1]!.trim().split(/\s+/)).filter((word) => word.length > 3 && !NOT_WHAT_GREW.test(word) && !names.has(word));
+		// The company often stands only at the start of the paragraph.
+		const line = lines.find((item) => item.includes(text.slice(0, 60))) ?? text;
+		for (const fact of topics.length ? facts : []) {
+			const { id, claim } = fact, said = plain(claim), who = [...claim.matchAll(/(?<![\p{L}\d])\p{Lu}[\p{L}\d&.-]{2,}/gu)].map((match) => match[0]).filter((name) => !/^(?:FY|Q\d|Net|Total|Operating|Fiscal|Membership|Digitally)/.test(name));
+			const amounts = new Set(read(claim).filter((item) => item.currency && /^[bmt]$/.test(item.unit)).map(amount));
+			if (amounts.size > 1 && !/\d\s?%|\bgrowth\b/i.test(claim) && (claim.match(/\b(?:FY\s?|fiscal (?:year )?)?20\d\d\b|\bFY\s?\d\d\b/gi) ?? []).length > 1
+				&& topics.every((topic) => new RegExp(`(?<![\\p{L}])${topic}(?![\\p{L}])`, "u").test(said)) && who.some((name) => line.includes(name))
+				&& !new RegExp(`\\[${id}\\][^.\\n]{0,8}:[^÷\\n]{0,60}÷`).test(markdown)) found.add(fact);
+		}
+	}
+	return [...found];
 }
 
 /** Passages that state amounts for what a draft says is not disclosed. */

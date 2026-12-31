@@ -840,6 +840,12 @@ test("growth is worked out from saved amounts instead of called not disclosed", 
 	assert.deepEqual(open(absence), ["F111111"]);
 	assert.deepEqual(open("U.S. online sales rose 25.6% (our calculation from [F111111]: 99.6 ÷ 79.3 − 1)."), []);
 	assert.deepEqual(open("", "Acme discloses no eCommerce margin."), []);
+	// Sentences saved word for word start with "Of Acme's total", and the company may stand only at the start of the paragraph.
+	const saved = [{ id: "F444444", claim: "Of Acme U.S.'s total net sales, approximately $99.6 billion and $79.3 billion related to eCommerce for fiscal 2026 and 2025, respectively" }, { id: "F555555", claim: "Acme operating income: $29,825 million (FY2026) vs $29,348 million (FY2025)" }];
+	const sentence = "Full-year e-commerce growth rate is NOT stated in the releases — do not extrapolate.";
+	assert.deepEqual(growthToWorkOut([sentence], `- Acme: $99.6B vs $79.3B [F444444]. ${sentence}`, saved, quantities).map(({ id }) => id), ["F444444"]);
+	assert.deepEqual(growthToWorkOut([sentence], `- Bolt: 11% of sales. ${sentence}`, saved, quantities), [], "another company");
+	assert.deepEqual(growthToWorkOut(["Acme full-year e-commerce growth rate (not stated in sources read)."], "", saved, quantities).map(({ id }) => id), ["F444444"], "its operating income has nothing to do with it");
 });
 
 test("an amount right behind the searched words answers the search", () => {
