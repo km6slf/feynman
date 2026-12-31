@@ -8,7 +8,7 @@ import { confirmLabels, formulas, recalculate, wrongDivisions } from "../extensi
 import { checkDraft, checkFact, type Fact, lostScale, parseLedger, quantities, registerFactLedgerTools, removeInventedAddresses, renderReport, restoreFactIds, returnUncheckedReports, sentences, sourceKind, wrongResults } from "../extensions/research-tools/fact-ledger.js";
 import { logSearch, missingPassages, passages, searchedTerms } from "../extensions/research-tools/page-search.js";
 import { captureSourceText, findQuote, nearestPassage, registerSourceCapture, sourceKey, SourceTexts } from "../extensions/research-tools/source-text.js";
-import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
+import { addedRank, filingsNotRead, foreignSources, foreignSubjects, measuresOf, mixedMeasures, isExclusive, quarterOfAYear, rankedRisks, weakReasons, leftOutScope, editingNotes, leadWithoutRates, marginWithoutFigures, omittedFigures, bothMoveAlike, salesOrRevenue, signedShares, unsavedFigures, quarterLabelOnYears, mixedAmounts, subjectBefore, speedWithoutRates, textOfLedger, wrongDirections } from "../extensions/research-tools/meaning.js";
 import { swappedLabels } from "../extensions/research-tools/table-columns.js";
 import { reviewGaps } from "../extensions/research-tools/review-gate.js";
 import { annualReportsNotOpened, contradictionsOf, figuresLeftOut, topicsOf } from "../extensions/research-tools/unsaved-figures.js";
@@ -364,6 +364,12 @@ test("a share has no plus sign, and a rounded amount keeps its measure", () => {
 	const facts = new Map([["F000001", { claim: "Total revenues were $713,163M.", quote: "" }], ["F000002", { claim: "Net sales were $297.2 billion.", quote: "" }]]) as never;
 	assert.equal(mixedAmounts("Scale ($713.2B [F000001] vs $297.2B [F000002] net sales).", facts).length, 1);
 	assert.deepEqual(mixedAmounts("Scale ($297.2B [F000002] vs $706.4B net sales).", facts), []);
+});
+
+test("notes about unsaved figures and quarter labels on years are flagged", () => {
+	assert.deepEqual(["Growth is read from the release but not saved as sentence facts.", "This is read, not saved.", "The deal has not saved the company."].map((text) => unsavedFigures(text).length), [1, 1, 0]);
+	assert.deepEqual(["Release basis (14-week, ex-fuel): +4.5% (FY2025) → +4.6% (FY2026).", "Q4 (14-week): +4.6% (FY2025), +4.0% (FY2026).", "The 14-week quarter ended in FY2025."].map((text) => quarterLabelOnYears(text).length), [1, 0, 0]);
+	assert.deepEqual(["Bolt adds tariff context; Acme adds loyalty.", "Acme adds stores; its margin rose."].map(isExclusive), [true, false]);
 });
 
 test("growth between two stated amounts is recalculated", () => {

@@ -291,7 +291,7 @@ export function bareFractions(sentence: string): string[] {
 }
 
 const TELLS = "(?:discloses?|reports?|quantif(?:y|ies)|highlights?|notes?|describes?|details?|emphasi[sz]es?|stresses|identif(?:y|ies)|breaks? out|names?|lists?|warns?|flags?|cites?|mentions?|carr(?:y|ies)|faces?|adds?|has|have)";
-const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b`, "u");
+const EXCLUSIVE = new RegExp(`\\b(?:additionally|uniquely|alone)\\s+${TELLS}\\b|\\b${TELLS}\\s+uniquely\\b|\\b[Oo]nly\\s+\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\b[Uu]nlike\\s+\\p{Lu}[\\p{L}’'-]+,|\\b[Bb]oth\\s+(?:\\w+\\s+)?${TELLS}\\b[^.]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+${TELLS}\\b|\\p{Lu}[\\p{L}’'-]+\\s+adds\\s[^.;]*;\\s*\\p{Lu}[\\p{L}’'-]+\\s+adds\\s`, "u");
 
 /**
  * "Both name inflation; Costco flags privacy; Walmart flags AI" reads as if only Walmart named AI.
@@ -339,6 +339,17 @@ export function weakReasons(sentence: string): string[] {
 		if (/\bnot (?:\w+ )?saved as (?:a )?facts?\b/i.test(label) || COUNTED.test(label) && !/\bF[0-9a-f]{6}\b/.test(label)) return [`${short} gives a reason that no fact states. Save a fact for each side and cite it inside the label, or remove the statement`];
 		return [];
 	});
+}
+
+/** "Read from the release but not saved as facts": the reader learns that a figure exists, and not which. */
+export function unsavedFigures(sentence: string): string[] {
+	return /\b(?:not|never)\s+(?:\w+\s+){0,2}(?:saved|fact-saved|fact-ID['’]?d)\b(?!\s+(?:the|any|an?|its|their|them)\b)/i.test(sentence) ? ['"not saved" is about your work, not about the subject. Open the source again, save the figures as facts, and state them in the text with their IDs. If no source states them, say what is not disclosed and which terms you searched for'] : [];
+}
+
+/** "14-week basis: +4.5% (FY2025), +4.6% (FY2026)": 13 or 14 weeks are a quarter, and the figures are for whole years. */
+export function quarterLabelOnYears(sentence: string): string[] {
+	const weeks = /\b1[34][- ]weeks?\b/i.exec(sentence.replace(TAGS, ""))?.[0];
+	return weeks && !/\bQ[1-4]\b|\bquarter/i.test(sentence) && (sentence.match(/\bFY\s?(?:20)?\d\d\b/g)?.length ?? 0) >= 2 ? [`"${weeks}" is the length of a quarter, but the figures are given for fiscal years. Look up which period the source gives them for, and correct the label or the figures`] : [];
 }
 
 const EDITING_NOTE = /[;:(,]\s*(?:add|insert|fix|replace|change|remove|update)\s+(?:the\s+|a\s+)?(?:date|title|venue|year|citation|source|link|quote|label|figure)\b[^.;)]*|\blabel\s+["“][^"”]+["”]\s+(?:as\s+)?unverified\b|\b(?:TODO|TBD|FIXME)\b|\bStatus:[^·|;.]*\b(?:draft|pending)\b[^·|;.]*|\b(?:citations?\s+pending|pending (?:the )?verifi(?:er|cation)|(?:to be )?cited by the verifier)\b/gi;
