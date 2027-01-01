@@ -7,6 +7,20 @@ order: 4
 
 This page summarizes what changed in recent Feynman releases. GitHub releases use the same version-specific notes from the repository `RELEASES.md` file.
 
+## v0.5.95 - 2026-12-31
+
+- **Security and audit updates.** Updates transitive `ws` to `8.23.4` (resolving high-severity DoS advisories [GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr), [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w), and [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525) in locked standalone release bundles) and `@isaacs/nonrecursive-glob-match` to `1.1.14` (resolving [GHSA-69rp-mmxg-f33g](https://github.com/advisories/GHSA-69rp-mmxg-f33g)), and strictly scopes [GHSA-69rp-mmxg-f33g](https://github.com/advisories/GHSA-69rp-mmxg-f33g) and [GHSA-x3pc-7mcg-p4r2](https://github.com/advisories/GHSA-x3pc-7mcg-p4r2) in the root audit check to Pi 1.12.0's pinned `minimatch` `11.0.13` copy until Pi updates to `minimatch` `>= 11.0.25`.
+
+## v0.5.94 - 2026-12-30
+
+- **Honor HTTP-date `Retry-After` headers across science database and Hugging Face connectors.** `parseRetryAfterMs` previously only handled numeric delays, causing OpenAlex to fail immediately on HTTP 429 responses carrying an elapsed HTTP-date `Retry-After` header and other connectors to ignore server-specified timestamps. Standard IMF-fixdate timestamps (RFC 9110 §10.2.3) are now parsed into nonnegative millisecond delays while rejecting malformed, non-HTTP, or overflowing date strings. Thanks to @Vladic20 (#429).
+- **Security and audit updates.** Updates the docs site's `minimatch` override to `11.0.31` (resolving [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr) with 0 advisories) and strictly scopes `GHSA-p9q2-3w37-w9wr` in the root audit check to Pi 1.12.0's pinned `minimatch` `11.0.13` copy until Pi updates to `minimatch` `>= 11.0.25`.
+
+## v0.5.93 - 2026-12-29
+
+- **Keep NCBI request pacing when `NCBI_MIN_REQUEST_GAP_MS` is blank and harden `Retry-After` parsing.** Copying `.env.example` leaves `NCBI_MIN_REQUEST_GAP_MS=` empty, which JavaScript coerced to `0` and silently disabled PubMed/NCBI request pacing. Blank or whitespace-only overrides now fall back to the default pacing (500ms anonymous, 125ms keyed) while explicit `0` still disables pacing, and whitespace-only `Retry-After` headers across literature connectors no longer collapse retry backoff to `0ms`. Thanks to @xyvara (#425).
+- **Accurate PubMed copyright source attribution.** Fixes `feynman_science_database_search` PubMed `copyright:` lookups so articles whose Europe PMC XML lacks `<license>` and copyright metadata fall back to `source: "pubmed"` or `source: "not_available"` instead of always reporting `source: "pmc"`. Thanks to @Shash-J (#426).
+
 ## v0.5.92 - 2026-12-28
 
 - **Restore Shift+Enter newlines using stock Pi keybindings.** Removes Feynman's legacy `.feynman/config/keybindings.json` override that moved `Shift+Enter` from newline to follow-up, restoring stock Pi's defaults (`Shift+Enter` and `Ctrl+J` insert a new line; `Alt+Enter`, or `Ctrl+Q` on Windows and WSL, queues a follow-up). Existing installs with Feynman's unmodified legacy `~/.feynman/agent/keybindings.json` are cleaned up automatically on startup, while custom user-edited `keybindings.json` files stay untouched. Thanks to @notenderdreams (#415) and @Musaab1103 (#416).
